@@ -1,7 +1,9 @@
 import { isUserRequest } from '../store.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
 import { runInNewContext } from 'node:vm';
 import { resolveToolSchema } from '@kenkaiiii/gg-ai';
 import { z } from 'zod';
@@ -23,7 +25,7 @@ function section(from, to) {
 }
 const noop = () => {}, blank = () => '', userName = 'Alex', HANDS_OK = hasHands(process.platform, process.env.ROAMIES_HANDS);
 const { tools } = createTools({ userName, workdir: '/Users/alex/Roamies', allowActions: () => false, ui: noop, ask: noop, openUrl: noop,
-  focus: HANDS_OK ? {} : null, jobs: {}, skills: {}, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: blank });
+  focus: HANDS_OK ? {} : null, jobs: {}, skills: {}, chats: {}, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: blank });
 const agents = createAgents({ root: '/fixture/Roamies', userName, config: {}, ui: noop });
 const MAC = process.platform === 'darwin', LINUX = process.platform === 'linux';
 runInNewContext(section('// The app\'s own manual', '// Background agents (agents.mjs)') + section('tools.push(...agents.tools)', '// Connections (mcp.mjs)') +
@@ -39,6 +41,8 @@ export function fixture(mode, local = false) {
     config, isUserRequest, tools, LITE_TOOLS, liteSystem, userName, EMOTES, VOICE_CUES, HANDS_OK, VOICE_OK: true, speech: { on: true }, tts: () => ({ local }),
     DEFAULT_VOICE: '', VERSION: '1.0.0', PANEL: 'the panel (click my menu bar icon)', PLATFORM: platformLine(process.platform, { macVersion: '15.5', arch: 'arm64' }),
     TZ: 'America/New_York', tzOffset: () => 'UTC-04:00', createHash, logLine: noop, livePrompt: (text) => ({ turn: `Front: ${text}`, setup: 'Voice: off', memory: 'No open commitments.' }),
+    // globalAgentsText reads the real ~/.agents files live (sidekick.mjs), so the sandbox needs those.
+    path, os, existsSync, readFileSync,
   });
   const definitions = () => selected.map(t => ({ type: 'function', name: t.name, description: t.description, parameters: resolveToolSchema(t) }));
   const prefix = () => system() + '\n' + JSON.stringify(definitions());

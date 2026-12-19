@@ -6,7 +6,7 @@ import { LITE_BUDGET, LITE_TOOLS, LITE_TURNS, liteSystem } from '../lite.mjs';
 import { LITE_MIN_CONTEXT, MIN_CONTEXT, OLLAMA, contextNote, isSmallModel, modelBillions } from '../local.mjs';
 
 const noop = async () => {};
-const { tools } = createTools({ allowActions: false, ui: () => {}, ask: async () => false, openUrl: noop, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: () => '', userName: 'Test', focus: { start: () => 'ok', stop: () => 'ok' } });
+const { tools } = createTools({ allowActions: false, ui: () => {}, ask: async () => false, openUrl: noop, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: () => '', userName: 'Test', focus: { start: () => 'ok', stop: () => 'ok' }, chats: {} });
 const size = (list) => list.reduce((n, t) => n + JSON.stringify({ name: t.name, description: t.description, parameters: resolveToolSchema(t) }).length, 0);
 
 // Every Lite tool is a real one (about_roamies is added by sidekick.mjs), and none of them sees, acts in apps or draws.

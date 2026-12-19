@@ -346,7 +346,7 @@ export function oneYesNoAtATime(ask) {
   };
 }
 
-export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Roamies isn\'t running.' }), workdir = HOME, own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, jobs = null, skills = null, saveAvatarPin = () => {} }) {
+export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Roamies isn\'t running.' }), workdir = HOME, own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, jobs = null, skills = null, chats = null, saveAvatarPin = () => {} }) {
   // Relative paths (and run_command) start in workdir: ~/Roamies for the chat, its own folder for an agent.
   const at = (p) => { const s = String(p ?? ''); return /^~(?=$|\/|\\)/.test(s) || path.isAbsolute(s) || /^[a-z]:[\\/]/i.test(s) ? s : path.join(workdir, s); };
   const where = workdir === HOME ? "the user's home folder" : `its working folder (${workdir})`;
@@ -1010,6 +1010,18 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             else if (live && i < upTo && s.id != null) { const c = live(s.id); mapped.push({ ...s, id: c.id, label: c.label }); }
             else mapped.push(s);
           }
+          // The shell holds Esc globally while the Roamie is on screen (voice.rs), and this call always runs
+          // while it is: an injected Escape fires the stop hotkey instead of reaching the app, and the call is
+          // cut off mid-flight ("outcome UNKNOWN") — which sent the model round the same loop again and again.
+          // Don't fire it; say what actually happens so it isn't retried forever.
+          const isEsc = (s) => s.do === 'key' && /^esc(ape)?$/i.test(String(s.key ?? ''));
+          let escNote = '';
+          if (mapped.some(isEsc)) {
+            escNote = `The key step never reached ${asked === 'front' ? 'the front window' : asked}: my own stop hotkey holds Esc while I'm answering, so an injected Escape stops me instead of going to the app. It is still in its pre-Escape state — don't retry the same key; click the control instead, or ask ${userName} to press it.`;
+            mapped.splice(0, mapped.length, ...mapped.filter((s) => !isEsc(s)));
+            if (!mapped.length) return escNote;
+          }
+          const withNote = (r) => (escNote ? `${r}\n${escNote}` : r);
           // Delete, pay, send, sign out: ask first, whatever the request was. The helper refuses these clicks without it.
           if (allowedClicks.turn !== turn) allowedClicks = { turn, keys: new Set() };
           const appName = sameApp && lastRead.app ? lastRead.app : asked;
@@ -1042,7 +1054,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             try { res = await act(); }
             catch (err) {
               // The app isn't open yet: open it (the same check as the open tool) and go on, instead of a round trip.
-              if (plan.app && /No matching window/.test(String(err?.message ?? err)) && await launchApp(plan.app, hands)) { res = await act(); return finish(res); }
+              if (plan.app && /No matching window/.test(String(err?.message ?? err)) && await launchApp(plan.app, hands)) { res = await act(); return withNote(finish(res)); }
               // The window read earlier closed (a date picker or popup): use the app's front window instead.
               if (!plan.window || !/No matching window/.test(String(err?.message ?? err))) throw err;
               delete plan.window;
@@ -1052,7 +1064,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           } finally {
             if (lastShot && mapped.some((s) => s.do !== 'wait')) lastShot.used = true;
           }
-          return finish(res);
+          return withNote(finish(res));
           function finish(res) {
             // A helper without accessibility reports no controls: still say what happened, and never assume a window.
             const win = res.window ?? lastRead ?? { id: null, app: asked, title: '' };
@@ -1264,6 +1276,22 @@ Clears on dismissal, window change or next drawing. keep: true adds to existing 
       parameters: z.object({}),
       execute: async () => commitmentsText() || 'Nothing open.',
     },
+    ...(chats ? [{
+      name: 'list_chats',
+      description: `List all saved chats, newest active first: id, title, message count and when last active, with [current] on this chat. Use it to see what topics have their own chat and to get an id for switch_chat.`,
+      parameters: z.object({}),
+      execute: async () => chats.list(),
+    }, {
+      name: 'new_chat',
+      description: `Start a new chat when the topic clearly changes and this chat no longer helps (a new subject, a different task). This exchange moves to the new chat and later messages continue there. Keep follow-ups and related work in the current chat. title: short name for the new chat (optional). Say briefly that you started a new chat.`,
+      parameters: z.object({ title: z.string().max(60).optional() }),
+      execute: async ({ title }) => chats.create(title),
+    }, {
+      name: 'switch_chat',
+      description: `Switch to another saved chat (id from list_chats) when ${userName} returns to a topic that chat covers, so the next message continues there with that chat's history. This exchange moves to that chat; the current chat keeps its earlier turns. Use only when the other chat's context is needed, not for an unrelated question. Say briefly that you switched chats.`,
+      parameters: z.object({ id: z.string().min(1).max(64) }),
+      execute: async ({ id }) => chats.switchTo(id),
+    }] : []),
     ...(jobs ? [{
       name: 'schedule_job',
       description: `Schedule background work once or repeatedly. Unlike remember_commitment (a nudge for ${userName} to do something themselves), the agent does the work; relay its report. title: 2 to 5 words. brief: self-contained. due, repeat as in remember_commitment; omit repeat for once. type, returns, subagent as in send_agent (researcher + answer for summaries).`,

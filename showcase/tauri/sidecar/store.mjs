@@ -71,15 +71,57 @@ export function newSession(provider, model) {
 export async function loadLatestSession() {
   let names = [];
   try { names = (await fs.readdir(SESSIONS)).filter((n) => SESSION_FILE.test(n)).sort().reverse(); } catch { return null; }
-  for (const n of names.slice(0, 5)) {
+  // The chat used most recently resumes, even when an older one was created later.
+  // A Get to Know Me chat is its own conversation: the one from before it carries on.
+  let best = null;
+  for (const n of names) {
     const s = readJson(path.join(SESSIONS, n));
-    // A Get to Know Me chat is its own conversation: the one from before it carries on.
-    if (s?.version === 1 && Array.isArray(s.messages) && s.kind !== 'intro') return s;
+    if (s?.version === 1 && Array.isArray(s.messages) && s.messages.length && s.kind !== 'intro') {
+      if (!best || (s.lastActiveAt ?? s.startedAt ?? 0) > (best.lastActiveAt ?? best.startedAt ?? 0)) best = s;
+    }
   }
-  return null;
+  return best;
 }
 
 export const saveSession = (s) => (s?.messages.length ? writeJson(path.join(SESSIONS, `${s.id}.json`), s) : Promise.resolve());
+
+/** Every saved chat, newest active first. Get to Know Me chats are not listed. */
+export async function listSessions() {
+  let names = [];
+  try { names = (await fs.readdir(SESSIONS)).filter((n) => SESSION_FILE.test(n)).sort().reverse(); } catch { return []; }
+  const out = [];
+  for (const n of names) {
+    const s = readJson(path.join(SESSIONS, n));
+    if (s?.version === 1 && Array.isArray(s.messages) && s.kind !== 'intro') out.push(s);
+  }
+  return out.sort((a, b) => (b.lastActiveAt ?? b.startedAt ?? 0) - (a.lastActiveAt ?? a.startedAt ?? 0));
+}
+
+/** One saved chat by id (null if missing, unreadable or the id isn't a session id). */
+export function loadSession(id) {
+  if (typeof id !== 'string' || !SESSION_FILE.test(`${id}.json`)) return null;
+  const s = readJson(path.join(SESSIONS, `${id}.json`));
+  return s?.version === 1 && Array.isArray(s.messages) ? s : null;
+}
+
+/** Removes one session file by id (housekeeping only: a chat left with no turns). */
+export async function deleteSession(id) {
+  if (typeof id !== 'string' || !SESSION_FILE.test(`${id}.json`)) return false;
+  return fs.unlink(path.join(SESSIONS, `${id}.json`)).then(() => true, () => false);
+}
+
+const clipTitle = (t) => { const s = String(t).replace(/\s+/g, ' ').trim(); return s.length > 60 ? `${s.slice(0, 59)}…` : s; };
+/** A short title for a chat: its own title, else the first thing the user asked in it. */
+export function sessionTitle(s) {
+  if (typeof s?.title === 'string' && clipTitle(s.title)) return clipTitle(s.title);
+  for (const m of s?.messages ?? []) {
+    if (m?.role !== 'user' || isSummary(m)) continue;
+    const text = typeof m.content === 'string' ? m.content : Array.isArray(m.content) ? m.content.filter((p) => p?.type === 'text').map((p) => p.text).join(' ') : '';
+    const t = text.replace(/^\[[^\]]{1,80}\]\s*/, '').trim();
+    if (t && !t.startsWith('(')) return clipTitle(t);
+  }
+  return 'Untitled chat';
+}
 
 /** Keeps the newest sessions. Only touches files this module names, in this folder. */
 export async function pruneSessions() {
@@ -135,6 +177,13 @@ const textOfResult = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.ma
 
 // Runtime continuations still belong to the request whose output was cut short.
 export const isUserRequest = m => m.role === 'user' && m.provenance?.kind !== 'continuation';
+/** Where the newest exchange starts: its last user request (or last user message), -1 if none. */
+export function exchangeStart(messages) {
+  const ms = Array.isArray(messages) ? messages : [];
+  let i = ms.findLastIndex((m) => isUserRequest(m));
+  if (i < 0) i = ms.findLastIndex((m) => m?.role === 'user');
+  return i;
+}
 const KEEP_SHOTS = 3;
 /**
  * Before each model call. Window reads from before the newest request collapse to a line, and only the
