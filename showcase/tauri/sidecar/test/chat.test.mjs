@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { providerRegistry, resolveToolSchema, StreamResult } from '@kenkaiiii/gg-ai';
-import { ApiChat, chatHistory, LOAD_TOOLS, CHAT_TOOLS } from '../chat.mjs';
+import { providerRegistry, StreamResult } from '@kenkaiiii/gg-ai';
+import { ApiChat, chatHistory } from '../chat.mjs';
 import { agentEvents } from '../agentstream.mjs';
 import { fitContext, forDisk, forProvider } from '../store.mjs';
 import { LITE_TOOLS } from '../lite.mjs';
 import { tools } from './prefix-fixture.mjs';
 import { conversation } from './efficiency.mjs';
 
-assert.ok(CHAT_TOOLS.has('run_command'), 'run_command is offered on turn one, not only via load_tools');
 const source = readFileSync(new URL('../sidekick.mjs', import.meta.url), 'utf8');
 const make = source.slice(source.indexOf('function makeAgent(cc)'), source.indexOf('let credsBaseUrl;'));
+assert.doesNotMatch(make, /toolSearch/, 'chat sends every tool directly, with no load_tools or ToolSearch step');
 const text = text => ({ type: 'text', text });
 const call = (name, id, args) => ({ type: 'tool_call', name, id, args });
 const user = content => ({ role: 'user', content });
@@ -45,7 +45,6 @@ for (const provider of ['openai', 'gemini', 'deepseek', 'local', 'anthropic']) {
   const originalProvider = providerRegistry.get(provider);
   const requests = [];
   const replies = [
-    assistant(call(LOAD_TOOLS, 'lookup', { names: ['list_jobs', 'list_jobs', 'draw'] })),
     assistant(call('list_jobs', 'jobs', {})), assistant(text('One job.')), assistant(text('Approved.')),
     assistant(text('Lite.')), assistant(text('Short.')),
     assistant(call('list_jobs', 'again', {})), assistant(text('Part one.')), assistant(text('Part two.')),
@@ -67,39 +66,33 @@ for (const provider of ['openai', 'gemini', 'deepseek', 'local', 'anthropic']) {
   try {
     ran = 0;
     const { agent, live } = create(provider);
-    const other = create(provider).agent;
     await ask(agent, 'List jobs');
     assert.equal(ran, 1);
     const first = requests[0], names = first.tools.map(t => t.name);
-    assert.deepEqual(names, [...all.filter(t => CHAT_TOOLS.has(t.name)).map(t => t.name), LOAD_TOOLS]);
-    const lookup = first.tools.at(-1);
-    const extra = resolveToolSchema(lookup).properties.names.items.enum;
-    assert.deepEqual(extra, all.filter(t => !CHAT_TOOLS.has(t.name)).map(t => t.name));
-    assert.equal(lookup.parameters.safeParse({ names: ['unregistered'] }).success, false);
-    assert.equal(lookup.parameters.safeParse({ names: [] }).success, false);
-    assert.equal(requests[1].tools.filter(t => t === jobs).length, 1);
-    assert.equal(requests[1].tools.find(t => t.name === 'draw'), all.find(t => t.name === 'draw'));
-    assert.ok(!other.options.tools.includes(jobs));
+    assert.deepEqual(names, all.map(t => t.name), 'every tool is offered on the first request');
+    assert.ok(!names.includes('load_tools'), 'no load_tools step');
+    assert.equal(first.tools.filter(t => t === jobs).length, 1);
+    assert.equal(first.tools.find(t => t.name === 'draw'), all.find(t => t.name === 'draw'));
+    assert.deepEqual(requests[1].tools.map(t => t.name), names, 'every tool stays available on the next request');
     assert.match(JSON.stringify(first.messages), /start .*\[excerpt\].* end/);
-    assert.equal(requests[2].messages.at(-1).content[0].content, report);
+    assert.equal(requests[1].messages.at(-1).content[0].content, report);
     const saved = forDisk(agent.getMessages());
     assert.deepEqual(saved.slice(0, previous.length), original);
     assert.equal(saved.at(-2).content[0].content, report);
     assert.doesNotMatch(JSON.stringify(saved), /load_tools|<live-state>|\[excerpt\]/);
     live.front('Front: Calendar');
     await ask(agent, 'Which sample?');
-    const next = requests[3];
+    const next = requests[2];
     assert.deepEqual(next.tools, first.tools);
     assert.doesNotMatch(JSON.stringify(next.messages), /Front: Notes|load_tools/);
     assert.match(next.messages.at(-1).content, /Front: Calendar[^]*Current commitments/);
     assert.deepEqual(forDisk(agent.getMessages()).slice(0, saved.length), saved);
     await ask(create(provider, true).agent, 'Lite?');
-    assert.deepEqual(requests[4].tools, all.filter(t => LITE_TOOLS.has(t.name)));
+    assert.deepEqual(requests[3].tools, all.filter(t => LITE_TOOLS.has(t.name)));
     const tiny = create(provider, false, 12).agent;
     await ask(tiny, 'Short?');
-    assert.equal(requests[5].messages.length, 2);
+    assert.equal(requests[4].messages.length, 2);
     assert.deepEqual(forDisk(tiny.getMessages()).slice(0, previous.length), original);
-    replies.unshift(assistant(call(LOAD_TOOLS, 'reload', { names: ['list_jobs'] })));
     await ask(tiny, 'Continue across the limit');
     const continued = forDisk(tiny.getMessages()).slice(-6);
     assert.equal(continued[0].content, 'Continue across the limit');

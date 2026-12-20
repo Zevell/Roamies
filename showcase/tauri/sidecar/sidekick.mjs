@@ -1086,14 +1086,14 @@ function makeAgent(cc) {
   if (cc) {
     const sid = session?.id;
     agent = new ClaudeCodeAgent({
-      ...common, prepareTurn, toolSearch: !config.lite, executable: cc.executable, env: cc.env, cwd: WORKDIR, keepWarm: true,
+      ...common, prepareTurn, executable: cc.executable, env: cc.env, cwd: WORKDIR, keepWarm: true,
       resume: ccResume?.session === sid ? ccResume.state : null,
       onResume: (state) => { ccResume = { session: sid, state }; },
     });
     return;
   }
   agent = new ApiChat({
-    ...common, toolSearch: !config.lite,
+    ...common,
     provider: config.provider,
     // One hour on Anthropic (falls back to 5 min elsewhere); the key keeps one conversation on one cache.
     cacheRetention: 'long',
