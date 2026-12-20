@@ -123,6 +123,22 @@ export function sessionTitle(s) {
   return 'Untitled chat';
 }
 
+/** A read-only view of a saved chat: its newest N user and assistant text messages (default 6, max 20). */
+export function chatPreview(s, limit = 6) {
+  const max = Math.max(1, Math.min(20, Math.trunc(Number(limit)) || 6));
+  const clip = (t) => (t.length > 400 ? `${t.slice(0, 399)}…` : t);
+  const lines = [];
+  for (const m of s?.messages ?? []) {
+    if (m?.role !== 'user' && m?.role !== 'assistant') continue;
+    const text = (typeof m.content === 'string' ? m.content
+      : Array.isArray(m.content) ? m.content.filter((p) => p?.type === 'text').map((p) => p.text).join(' ') : '').replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    if (m.role === 'user' && isSummary(m)) { const sum = text.slice(SUMMARY_HEAD.length).trim(); if (sum) lines.push(`Summary: ${clip(sum)}`); }
+    else lines.push(`${m.role === 'user' ? 'User' : 'Assistant'}: ${clip(text)}`);
+  }
+  return { total: lines.length, lines: lines.slice(-max) };
+}
+
 /** Keeps the newest sessions. Only touches files this module names, in this folder. */
 export async function pruneSessions() {
   let names;

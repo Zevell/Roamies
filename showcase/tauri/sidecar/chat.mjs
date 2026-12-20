@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { forDisk, isUserRequest } from './store.mjs';
 
 // Keep common tools one call away; the model can fetch the other schemas by name.
-export const CHAT_TOOLS = new Set(['read_file', 'read_window', 'take_screenshot', 'act_in_app', 'open', 'web_search', 'remember_commitment', 'update_commitment', 'list_chats', 'new_chat', 'switch_chat']);
+export const CHAT_TOOLS = new Set(['read_file', 'read_window', 'take_screenshot', 'act_in_app', 'open', 'web_search', 'remember_commitment', 'update_commitment', 'list_chats', 'peek_chat', 'new_chat', 'switch_chat']);
 // Batch expiry so a small tool call doesn't invalidate the cached conversation on every turn.
 const TOOL_BATCH_CHARS = 16_000;
 export const resultText = (c) => (typeof c === 'string' ? c : c.map((p) => (p.type === 'text' ? p.text : `[${p.type}]`)).join('\n'));

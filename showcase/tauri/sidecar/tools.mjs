@@ -1282,6 +1282,11 @@ Clears on dismissal, window change or next drawing. keep: true adds to existing 
       parameters: z.object({}),
       execute: async () => chats.list(),
     }, {
+      name: 'peek_chat',
+      description: `Read the last few messages of one saved chat (id from list_chats) without switching to it. limit: how many messages to show, 1 to 20 (default 6). Use it to check whether a topic belongs in that chat before calling switch_chat.`,
+      parameters: z.object({ id: z.string().min(1).max(64), limit: z.number().int().min(1).max(20).optional() }),
+      execute: async ({ id, limit }) => chats.peek(id, limit),
+    }, {
       name: 'new_chat',
       description: `Start a new chat when the topic clearly changes and this chat no longer helps (a new subject, a different task). This exchange moves to the new chat and later messages continue there. Keep follow-ups and related work in the current chat. title: short name for the new chat (optional). Say briefly that you started a new chat.`,
       parameters: z.object({ title: z.string().max(60).optional() }),

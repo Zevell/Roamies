@@ -1,4 +1,4 @@
-// Chats the model manages itself: list_chats, new_chat and switch_chat. Run: npm test
+// Chats the model manages itself: list_chats, peek_chat, new_chat and switch_chat. Run: npm test
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -27,6 +27,24 @@ assert.equal(S.sessionTitle(a), 'Plan a trip to Rome', 'timestamp and brackets a
 assert.equal(S.sessionTitle({ title: '  My   chat ', messages: [] }), 'My chat', 'own title wins, whitespace collapsed');
 assert.equal(S.sessionTitle({ messages: [{ role: 'user', content: `${S.SUMMARY_HEAD}\nold stuff` }, { role: 'user', content: 'Real question' }] }), 'Real question', 'summary is skipped for the title');
 assert.equal(S.sessionTitle({ messages: [] }), 'Untitled chat');
+
+// Peeking at a chat: only the last N user and assistant text lines, no tool traffic, each line clipped.
+const pk = { title: 'Trip', messages: [
+  { role: 'user', content: 'Plan Rome' },
+  { role: 'assistant', content: [{ type: 'tool_call', id: 'x', name: 'web_search', args: {} }, { type: 'text', text: 'Here is a plan.' }] },
+  { role: 'tool', content: [{ type: 'tool_result', toolCallId: 'x', content: 'search result' }] },
+  { role: 'user', content: [{ type: 'text', text: 'Add food' }] },
+  { role: 'assistant', content: 'Done: pasta.' },
+] };
+const peeked = S.chatPreview(pk);
+assert.equal(peeked.total, 4, 'tool results and tool-only messages are not counted');
+assert.deepEqual(peeked.lines.slice(-2), ['User: Add food', 'Assistant: Done: pasta.']);
+assert.equal(S.chatPreview(pk, 1).lines[0], 'Assistant: Done: pasta.', 'limit keeps the newest messages');
+assert.ok(!peeked.lines.join('\n').includes('search result'), 'tool results stay out of the peek');
+assert.equal(S.chatPreview(pk, 100).lines.length, 4, 'limit is bounded');
+const long = S.chatPreview({ messages: [{ role: 'user', content: 'x'.repeat(1000) }] }, 3).lines[0];
+assert.ok(long.length < 420 && long.endsWith('…'), 'long message is clipped');
+assert.equal(S.chatPreview({ messages: [{ role: 'user', content: `${S.SUMMARY_HEAD}\nold topic` }, { role: 'assistant', content: 'hi' }] }, 2).lines[0], 'Summary: old topic');
 
 // Loading by id: only real session ids name a file.
 assert.equal(S.loadSession(a.id).messages.length, 2);
@@ -62,7 +80,7 @@ assert.equal(S.loadSession(temp.id), null);
 
 // The chat tools are always loaded in every full-mode request (not behind load_tools), so a direct call runs.
 const { CHAT_TOOLS } = await import('../chat.mjs');
-for (const n of ['list_chats', 'new_chat', 'switch_chat']) assert.ok(CHAT_TOOLS.has(n), `${n} is always available in full mode`);
+for (const n of ['list_chats', 'peek_chat', 'new_chat', 'switch_chat']) assert.ok(CHAT_TOOLS.has(n), `${n} is always available in full mode`);
 
 // The tools are always there when the sidecar gives them a chats controller, and call it.
 const calls = [];
@@ -71,35 +89,45 @@ const { tools } = (await import('../tools.mjs')).createTools({
   fmtWhen: String, commitmentsText: () => '', userName: 'Sam',
   chats: {
     list: async () => { calls.push(['list']); return 'chat-1 [current]: Trip'; },
+    peek: (id, limit) => { calls.push(['peek', id, limit]); return 'Chat chat-1: Trip\nUser: Hi'; },
     create: (title) => { calls.push(['new', title]); return 'Started a new chat.'; },
     switchTo: (id) => { calls.push(['switch', id]); return 'Switching.'; },
   },
 });
 const listTool = tools.find((t) => t.name === 'list_chats');
+const peekTool = tools.find((t) => t.name === 'peek_chat');
 const newTool = tools.find((t) => t.name === 'new_chat');
 const switchTool = tools.find((t) => t.name === 'switch_chat');
-assert.ok(listTool && newTool && switchTool, 'all three chat tools exist');
+assert.ok(listTool && peekTool && newTool && switchTool, 'all four chat tools exist');
 assert.match(listTool.description, /List all saved chats/);
+assert.match(peekTool.description, /last few messages/);
 assert.match(newTool.description, /topic clearly changes/);
 assert.match(switchTool.description, /returns to a topic/);
 assert.equal(await listTool.execute({}), 'chat-1 [current]: Trip');
+assert.equal(await peekTool.execute({ id: 'chat-1', limit: 5 }), 'Chat chat-1: Trip\nUser: Hi');
 assert.equal(await newTool.execute({ title: 'Gardening' }), 'Started a new chat.');
 assert.equal(await switchTool.execute({ id: 'chat-1' }), 'Switching.');
-assert.deepEqual(calls, [['list'], ['new', 'Gardening'], ['switch', 'chat-1']]);
+assert.deepEqual(calls, [['list'], ['peek', 'chat-1', 5], ['new', 'Gardening'], ['switch', 'chat-1']]);
+assert.equal(peekTool.parameters.safeParse({ id: 'chat-1', limit: 0 }).success, false, 'limit must be 1 to 20');
+assert.equal(peekTool.parameters.safeParse({ id: 'chat-1', limit: 21 }).success, false, 'limit must be 1 to 20');
 
 // Without a chats controller (background agents, schema tests) the tools are not offered.
 const bare = (await import('../tools.mjs')).createTools({ allowActions: false, ui: () => {}, ask: async () => false, openUrl: async () => {}, onCommitments: () => {}, showList: () => {}, fmtWhen: String, commitmentsText: () => '', userName: 'Sam' }).tools;
-assert.ok(!bare.some((t) => ['list_chats', 'new_chat', 'switch_chat'].includes(t.name)), 'no chat tools outside the chat');
+assert.ok(!bare.some((t) => ['list_chats', 'peek_chat', 'new_chat', 'switch_chat'].includes(t.name)), 'no chat tools outside the chat');
 
 // Lite mode keeps the chat tools and tells small models about them.
 const { LITE_TOOLS, liteSystem } = await import('../lite.mjs');
-for (const n of ['list_chats', 'new_chat', 'switch_chat']) assert.ok(LITE_TOOLS.has(n), `${n} is a Lite tool`);
-assert.match(liteSystem({ name: 'JARVIS', body: 'a buddy', user: 'Sam', version: '0.1.65', panel: 'the panel', voice: false }), /list_chats.*new_chat.*switch_chat/);
+for (const n of ['list_chats', 'peek_chat', 'new_chat', 'switch_chat']) assert.ok(LITE_TOOLS.has(n), `${n} is a Lite tool`);
+assert.match(liteSystem({ name: 'JARVIS', body: 'a buddy', user: 'Sam', version: '0.1.65', panel: 'the panel', voice: false }), /list_chats.*peek_chat.*new_chat.*switch_chat/);
 
 // The sidecar wires the real controller in, moves the exchange after the reply is saved, and tells the model in every chat.
 const side = fs.readFileSync(new URL('../sidekick.mjs', import.meta.url), 'utf8');
-assert.match(side, /chats: \{ list: chatList, switchTo: switchChat, create: newChat \},/, 'tools are wired to the chat controller');
+assert.match(side, /chats: \{ list: chatList, peek: chatPeek, switchTo: switchChat, create: newChat \},/, 'tools are wired to the chat controller');
 assert.ok(side.includes('Chats: saved chats keep their own history'), 'the system prompt names chat tools');
+assert.match(side, /peek_chat reads the last few messages/, 'the system prompt tells the model to peek first');
+assert.match(side, /function chatPeek\([\s\S]*?\n}/, 'the peek handler exists');
+const peekFn = side.match(/function chatPeek\([\s\S]*?\n}/)[0];
+assert.doesNotMatch(peekFn, /pendingChat|saveSession|deleteSession|session\s*=|pruneSessions/, 'peek_chat only reads and never changes chats');
 const applyAt = side.indexOf('applyPendingChat(); // a chat tool ran');
 assert.ok(applyAt > 0, 'the pending chat move runs after a reply');
 assert.ok(side.lastIndexOf('syncSession();', applyAt) > 0, 'the reply is saved before the exchange moves');

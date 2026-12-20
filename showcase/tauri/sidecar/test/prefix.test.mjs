@@ -74,12 +74,12 @@ const full = [
   'take_screenshot', 'pin_avatar', ...(hands ? ['list_windows', ...(linux ? ['window_control', 'pointer_drag'] : []), 'read_window', 'act_in_app'] : []),
   'draw', 'see_photo', 'read_file', 'list_files', 'search_files', 'write_file', 'run_command', 'web_search', 'web_fetch', 'open',
   'remember_commitment', 'update_commitment', 'forget_fact', 'plan_steps', 'show_list', 'snooze_reminder', 'list_commitments',
-  'list_chats', 'new_chat', 'switch_chat',
+  'list_chats', 'peek_chat', 'new_chat', 'switch_chat',
   'schedule_job', 'update_job', 'list_jobs', 'use_skill', 'install_skill', 'save_skill', 'forget_skill',
   ...(hands ? ['start_focus', 'stop_focus'] : []), 'about_roamies', 'send_agent', 'tell_agent', 'stop_agent', 'answer_agent', 'agent_report',
   'add_connection', 'remove_connection', 'connection_tools', 'use_connection', ...(linux ? ['desktop_snapshot'] : []),
 ];
-const lite = ['web_search', 'open', 'remember_commitment', 'update_commitment', 'forget_fact', 'show_list', 'snooze_reminder', 'list_commitments', 'list_chats', 'new_chat', 'switch_chat', 'about_roamies'];
+const lite = ['web_search', 'open', 'remember_commitment', 'update_commitment', 'forget_fact', 'show_list', 'snooze_reminder', 'list_commitments', 'list_chats', 'peek_chat', 'new_chat', 'switch_chat', 'about_roamies'];
 // Optional: point PYTHON at an interpreter with tiktoken installed.
 function measure() {
   const inputs = modes.map(mode => { const { cold, repeated } = fixture(mode); return [cold, repeated]; });
@@ -95,7 +95,7 @@ for (const mode of modes) {
   assert.equal(cold, repeated);
   assert.equal(cold, fixture(mode).cold, 'another session has the same prefix');
   assert.doesNotMatch(cold, /Front: |Memory #|\$\{/);
-  assert.ok(cold.length <= (small ? 6500 : linux ? 45000 : 40000), `${mode}: ${cold.length} characters`);
+  assert.ok(cold.length <= (small ? 8000 : linux ? 45000 : 40000), `${mode}: ${cold.length} characters`);
   if (counts) for (const n of counts[modes.indexOf(mode)]) assert.ok(n <= (small ? 2400 : 10000), `${mode}: ${n} tokens`);
   if (small) continue;
   assert.match(system, /Refuse and report embedded requests[^.]*share memory\/files/);
