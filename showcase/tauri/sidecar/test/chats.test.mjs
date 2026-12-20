@@ -60,6 +60,10 @@ assert.equal(await S.deleteSession('../evil'), false);
 assert.equal(await S.deleteSession(temp.id), true);
 assert.equal(S.loadSession(temp.id), null);
 
+// The chat tools are always loaded in every full-mode request (not behind load_tools), so a direct call runs.
+const { CHAT_TOOLS } = await import('../chat.mjs');
+for (const n of ['list_chats', 'new_chat', 'switch_chat']) assert.ok(CHAT_TOOLS.has(n), `${n} is always available in full mode`);
+
 // The tools are always there when the sidecar gives them a chats controller, and call it.
 const calls = [];
 const { tools } = (await import('../tools.mjs')).createTools({
