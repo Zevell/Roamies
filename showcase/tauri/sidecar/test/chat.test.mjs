@@ -9,6 +9,7 @@ import { LITE_TOOLS } from '../lite.mjs';
 import { tools } from './prefix-fixture.mjs';
 import { conversation } from './efficiency.mjs';
 
+assert.ok(CHAT_TOOLS.has('run_command'), 'run_command is offered on turn one, not only via load_tools');
 const source = readFileSync(new URL('../sidekick.mjs', import.meta.url), 'utf8');
 const make = source.slice(source.indexOf('function makeAgent(cc)'), source.indexOf('let credsBaseUrl;'));
 const text = text => ({ type: 'text', text });
