@@ -55,4 +55,15 @@ assert.equal(label({ outcome: 'x', files: [{ name: 'a.md' }], place: { kind: 'ur
 assert.equal(label({ outcome: 'Found it.', files: [], place: null }), null, 'an answer with nowhere to go: no button');
 assert.equal(label(null), null);
 assert.ok(/\.ahs-out, \.ahs-need \{[^}]*white-space: nowrap; overflow: hidden; text-overflow: ellipsis/.test(homeSrc), 'the outcome stays on one line');
+// A finished card hides on its own a minute after its agent is done; a pinned one, or one still running, stays.
+assert.equal(window.Roamie.AGENT_AUTO_HIDE_S, 60, "one delay, in one place");
+const hideAfter = window.Roamie.agentHideAfter;
+assert.equal(hideAfter({ state: 'done' }), 60);
+assert.equal(hideAfter({ state: 'failed' }), 60);
+assert.equal(hideAfter({ state: 'done', pin: true }), 0, 'pinned: until its ×');
+assert.equal(hideAfter({ state: 'working' }), 0, 'still running: it stays');
+assert.equal(hideAfter({ state: 'waiting' }), 0, 'waiting for a yes: it stays');
+assert.equal(hideAfter(null), 0);
+assert.ok(/\.ah-pin\[hidden\] \{ display: none; \}/.test(homeSrc), 'a hidden pushpin takes no room');
+assert.ok(/\.ah-tools \{/.test(homeSrc), `the row's two buttons share a cell`);
 console.log('agenthome tests: passed');

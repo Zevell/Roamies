@@ -1,7 +1,8 @@
 // The agents' home: a small panel in the top-right corner of the overlay with a row for each background agent
 // (its mini, what it's doing, how long, Stop), Allow / Don't allow when one waits for a yes, and, when one finishes,
 // a "made" shelf under it with what it made as tiles that open with one click. Same frame, glass and type as the
-// research card (agent-panel.js) and the ask field (ask-bar.js). Minis are drawn by minis.js.
+// research card (agent-panel.js) and the ask field (ask-bar.js). Minis are drawn by minis.js. A finished one hides
+// on its own a minute after its agent is done, unless it is pinned (AUTO_HIDE_S below).
 // The overlay is click-through, so the host asks Roamie.homeHit(x, y) (and on Linux Roamie.homeRects()).
 // API: Roamie.agentHome.event(e, { from }) .hatch([x, y]) .hatchOff() .send (set by host.js)
 (() => {
@@ -18,6 +19,13 @@
     if (kind) return { folder: 'Open folder', file: 'Open file', url: 'Open page' }[kind] ?? null;
     return result?.files?.length ? 'Open folder' : null;
   };
+  // A finished agent's card (a row that could not finish, or the shelf of what it made) hides on its own this many
+  // seconds after the agent reported done, so the corner stays clean. Its pushpin, or pin_agent in the chat, keeps
+  // it until its ×. One number for all of it: change it here.
+  const AUTO_HIDE_S = 60;
+  R.AGENT_AUTO_HIDE_S = AUTO_HIDE_S;
+  // Seconds until a finished card hides on its own: 0 for one still running (those stay) and for a pinned one.
+  R.agentHideAfter = (a) => ((a?.state === 'done' || a?.state === 'failed') && !a?.pin ? AUTO_HIDE_S : 0);
   if (typeof document === 'undefined') return;
 
   const css = `
@@ -59,6 +67,15 @@
 .ah-x:active, .ahs-x:active { color: var(--ink); background: #12302e; }
 .ah-x:focus-visible, .ahs-x:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ah-x:disabled { color: var(--line-hi); background: transparent; cursor: default; }
+/* Stop and the pushpin sit together at the end of a row. */
+.ah-tools { display: flex; align-items: center; gap: 2px; }
+/* The pushpin: pressed, a finished card stays until its × instead of hiding on its own (AUTO_HIDE_S). */
+.ah-pin { all: unset; border-radius: var(--roam-radius); box-sizing: border-box; width: 26px; height: 26px; display: grid; place-items: center; color: var(--ink-3); cursor: pointer; flex: none; transition: color .12s var(--ease), background-color .12s var(--ease); }
+.ah-pin:hover { color: var(--ink); background: #0d2a2a; }
+.ah-pin:active { color: var(--ink); background: #12302e; }
+.ah-pin:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ah-pin[aria-pressed="true"] { color: var(--accent); background: #0d2a2a; }
+.ah-pin[hidden] { display: none; }
 /* Stop asks first, in the same spot (like the panel's X buttons): pressed, it turns into Confirm for 4 s. */
 .ah-x { min-width: 26px; width: auto; }
 .ah-x > .yes { display: none; }
@@ -133,6 +150,7 @@
 
   const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const X_SVG = '<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" focusable="false"><path d="M1 1l8 8M9 1L1 9" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>';
+  const PIN_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16 12V5.8l1.7-1.7c.74-.71.3-2.1-.75-2.1H7.05C6 2 5.56 3.4 6.3 4.1L8 5.8V12l-2 2v2h5v6l2-6h5v-2l-2-2Z" fill="currentColor"/></svg>';
   const S = (n) => R.sfx?.play(n);
   const reduce = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const dpr = () => Math.max(1, Math.round((window.devicePixelRatio || 1) * 2) / 2);
@@ -192,16 +210,22 @@
     const x = mk('button', 'ah-x'); x.type = 'button';
     x.innerHTML = `<span class="no" aria-hidden="true">${X_SVG}</span><span class="yes" aria-hidden="true">Confirm</span>`;
     x.setAttribute('aria-pressed', 'false');
+    const pin = mk('button', 'ah-pin'); pin.type = 'button'; pin.innerHTML = PIN_SVG;
+    pin.setAttribute('aria-pressed', String(!!a.pin));
+    const tools = mk('div', 'ah-tools'); tools.append(pin, x);
     const ask = mk('div', 'ah-ask'), q = mk('p', 'ah-q'), btns = mk('div', 'ah-btns');
     const yes = mk('button', 'ah-chip yes', 'Allow'), no = mk('button', 'ah-chip', "Don't allow");
     yes.type = no.type = 'button';
     const askIn = mk('div', 'ah-ask-in'), askPad = mk('div', 'ah-ask-pad');
     btns.append(yes, no); askPad.append(q, btns); askIn.append(askPad); ask.append(askIn);
-    text.append(title, status); line.append(mini, text, x); inner.append(line, ask); el.append(inner);
-    const row = { id: a.id, el, mini, ctx: mini.getContext('2d'), title, status, x, ask, q, yes, no, agent: a, pose: 'work', poseAt: now(), hidden: false, seed: Math.random() * 6 };
+    text.append(title, status); line.append(mini, text, tools); inner.append(line, ask); el.append(inner);
+    const row = { id: a.id, el, mini, ctx: mini.getContext('2d'), title, status, x, pin, ask, q, yes, no, agent: a, pinned: !!a.pin, pose: 'work', poseAt: now(), hidden: false, seed: Math.random() * 6 };
     row.d = sizeCanvas(mini, 32);
+    row.hide = () => { send({ type: 'agent_dismiss', id: row.id }); removeRow(row, 'stop'); };
+    pin.setAttribute('aria-label', `${row.pinned ? 'Unpin' : 'Pin'} ${a.title}`);
+    pin.addEventListener('click', () => setPin(row, !row.pinned));
     x.addEventListener('click', () => {
-      if (row.agent.state === 'failed') { send({ type: 'agent_dismiss', id: row.id }); removeRow(row, 'stop'); return; }
+      if (row.agent.state === 'failed') { row.hide(); return; }
       if (armed !== row) { arm(row); return; }
       disarm();
       x.disabled = true; row.status.textContent = 'Stopping…';
@@ -229,6 +253,7 @@
     if (!row.x.disabled || a.state === 'failed') row.status.textContent = statusOf(a);
     row.status.title = row.status.textContent;
     const failed = a.state === 'failed';
+    row.pin.hidden = !failed;
     if (failed && armed === row) disarm();
     row.x.setAttribute('aria-label', armed === row ? `Confirm: stop ${a.title}` : `${failed ? 'Dismiss' : 'Stop'} ${a.title}`);
     if (failed) row.x.disabled = false;
@@ -278,6 +303,26 @@
     setTimeout(fold, pose === 'done' ? (reduce() ? 300 : 1200) : reduce() ? 100 : 450);
     wake();
   }
+  // ---------- hiding a finished card on its own ----------
+  // One clock per agent: a finished card (a row that could not finish, or the shelf of what it made) hides itself
+  // AUTO_HIDE_S seconds after its agent reported done, unless it is pinned. Pinning stops the clock; unpinning
+  // starts it again, from now. Every card re-arms from the agent it shows whenever an event for it arrives.
+  const clocks = new Map(); // id → timeout
+  const hideStop = (id) => { clearTimeout(clocks.get(id)); clocks.delete(id); };
+  const hideLater = (id, hide, secs) => { hideStop(id); clocks.set(id, setTimeout(() => { clocks.delete(id); hide(); }, secs * 1000)); };
+  function armHide(target) {
+    const secs = R.agentHideAfter(target.agent);
+    if (target.pinned || !secs || !target.hide) hideStop(target.id);
+    else hideLater(target.id, () => target.hide(), secs);
+  }
+  // The pushpin: a card kept until its ×. The sidecar keeps it too, so pin_agent in the chat can set it as well.
+  function setPin(target, on, { tell = true } = {}) {
+    target.pinned = !!on;
+    target.pin.setAttribute('aria-pressed', String(target.pinned));
+    target.pin.setAttribute('aria-label', `${target.pinned ? 'Unpin' : 'Pin'} ${target.agent.title}`);
+    if (tell) send({ type: 'agent_pin', id: target.id, pin: target.pinned });
+    armHide(target);
+  }
   // When something above them comes or goes, the shelves glide to their new place instead of jumping (FLIP).
   let gliding = false;
   const nextShelves = [], flushShelves = () => { while (nextShelves.length) addShelf(nextShelves.shift()); };
@@ -317,11 +362,12 @@
     for (const s of shelves.filter((s) => s.id === a.id)) closeShelf(s, false);
     const el = mk('section', 'ahs'), inner = mk('div', 'ahs-in');
     el.setAttribute('role', 'region'); el.setAttribute('aria-label', `What the agent did: ${a.title}`);
-    const headEl = mk('div', 'ahs-head'), mini = mk('canvas', 'ahs-mini'), title = mk('span', 'ahs-title', a.title), x = mk('button', 'ahs-x');
+    const headEl = mk('div', 'ahs-head'), mini = mk('canvas', 'ahs-mini'), title = mk('span', 'ahs-title', a.title), x = mk('button', 'ahs-x'), pin = mk('button', 'ah-pin');
     // Its title, then what it did in one line (the whole of it on hover), never a growing block.
     mini.setAttribute('aria-hidden', 'true'); title.title = a.title;
-    x.type = 'button'; x.innerHTML = X_SVG; x.setAttribute('aria-label', `Close ${a.title}`);
-    headEl.append(mini, title, x);
+    x.type = pin.type = 'button'; x.innerHTML = X_SVG; x.setAttribute('aria-label', `Close ${a.title}`);
+    pin.innerHTML = PIN_SVG; pin.setAttribute('aria-pressed', String(!!a.pin)); pin.setAttribute('aria-label', `${a.pin ? 'Unpin' : 'Pin'} ${a.title}`);
+    headEl.append(mini, title, pin, x);
     inner.append(headEl);
     if (a.result?.outcome) { const o = mk('p', 'ahs-out', a.result.outcome); o.title = a.result.outcome; inner.append(o); }
     if (a.result?.needs_you) { const n = mk('p', 'ahs-need', `Needs you: ${a.result.needs_you}`); n.title = n.textContent; inner.append(n); }
@@ -359,9 +405,11 @@
       inner.append(foot);
     } else inner.lastElementChild.style.paddingBottom = '12px';
     el.append(inner);
-    const shelf = { id: a.id, el, mini, ctx: mini.getContext('2d'), at: now(), seed: Math.random() * 6 };
+    const shelf = { id: a.id, el, mini, ctx: mini.getContext('2d'), agent: a, pinned: !!a.pin, at: now(), seed: Math.random() * 6 };
     shelf.d = sizeCanvas(mini, 24);
-    x.addEventListener('click', () => { send({ type: 'agent_dismiss', id: a.id }); closeShelf(shelf, true); });
+    shelf.hide = () => { send({ type: 'agent_dismiss', id: a.id }); closeShelf(shelf, true); };
+    pin.addEventListener('click', () => setPin(shelf, !shelf.pinned));
+    x.addEventListener('click', () => shelf.hide());
     shelves.unshift(shelf);
     glide(() => shelvesEl.prepend(el));
     while (shelves.length > 3) closeShelf(shelves[shelves.length - 1], false);
@@ -371,6 +419,7 @@
       el.classList.add('on');
       tiles.forEach((t, i) => { t.style.animationDelay = `${120 + i * 40}ms`; t.classList.add('pop'); });
     });
+    armHide(shelf);
     wake();
   }
   function closeShelf(s, sound) {
@@ -462,6 +511,13 @@
       const a = e.agent;
       if (e.type === 'hatch_off') return endHatch();
       if (!a?.id) return;
+      // Pinned from the chat (pin_agent): the card stays until its ×, or hides on its own again.
+      if (e.type === 'pin') {
+        for (const t of [rows.get(a.id), shelves.find((s) => s.id === a.id)]) if (t) setPin(t, !!a.pin, { tell: false });
+        say(a.pin ? `${a.title}'s card is pinned.` : `${a.title}'s card hides on its own again.`);
+        wake();
+        return;
+      }
       let row = rows.get(a.id);
       const fresh = !row;
       if (e.type === 'launch' || e.type === 'update' || e.type === 'ask') {
@@ -471,6 +527,7 @@
         if (row.x.disabled && a.state !== 'failed' && e.type === 'launch') row.x.disabled = false;
         paint(row);
         showHome();
+        armHide(row);
         if (fresh) {
           if (e.type === 'launch') { launch(row, hatch ? [hatch.x, hatch.y] : from); say(`${a.title} started.`); }
           else openRow(row);
@@ -495,7 +552,7 @@
         say(`${a.title} couldn't finish: ${a.reason ?? ''}`);
         if (!row) { row = makeRow(a); openRow(row); }
         row.agent = a; row.pose = 'fail'; row.poseAt = now();
-        paint(row); showHome(); wake();
+        paint(row); showHome(); armHide(row); wake();
         return;
       }
       if (e.type === 'gone') {

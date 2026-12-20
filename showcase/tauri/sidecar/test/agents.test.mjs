@@ -309,6 +309,17 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
   const index = fs.readFileSync(path.join(root, 'Agents', 'index.md'), 'utf8');
   assert.match(index, /- 2026-11-13 14:05 · Dog brand landing page · 2026-11-13 Dog brand landing page\/ · asked: Make a landing page for Woof Co\. · done: Made a one-page site/);
   assert.match(await mgr.report(a.id), /files\/index\.html/);
+  // Pinning a finished card, from its pushpin or from the chat (pin_agent) when a result is worth keeping: the
+  // row is told, it is saved, and it can be let go again.
+  assert.equal(lastOf('done').agent.pin, false, 'not pinned by default');
+  const pinTool = mgr.tools.find((t) => t.name === 'pin_agent');
+  assert.equal(await pinTool.execute({ id: a.id, pin: true }), `Pinned ${a.id}: its card stays until Ken closes it.`);
+  assert.equal(lastOf('pin').agent.pin, true, 'the row is told to keep it');
+  await tick();
+  assert.equal(JSON.parse(fs.readFileSync(path.join(a.dir, '.agent.json'), 'utf8')).pin, true, 'saved');
+  assert.equal(await pinTool.execute({ id: a.id, pin: false }), `${a.id}'s card hides on its own again.`);
+  assert.equal(lastOf('pin').agent.pin, false);
+  await assert.rejects(pinTool.execute({ id: 'nope', pin: true }), /No agent nope/);
   // Opening what it made: its files open, a script is shown in its folder, anything else is refused.
   fs.writeFileSync(path.join(a.dir, 'files', 'run.sh'), 'echo hi');
   assert.ok(await mgr.openFile(a.id, 'files/index.html'));

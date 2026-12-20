@@ -254,7 +254,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
   const pub = (a) => ({
     id: a.id, title: a.title, type: a.type, sub: a.subLabel ?? null, state: a.state, step: a.step ?? '', tool: a.tool ?? null, started: a.started, ended: a.ended ?? null,
     workMs: a.workMs + (a.state === 'working' && a.workFrom ? now() - a.workFrom : 0), live: a.state === 'working',
-    ask: a.ask ? { question: a.ask.question } : null, reason: a.reason ?? null,
+    ask: a.ask ? { question: a.ask.question } : null, reason: a.reason ?? null, pin: !!a.pin,
     result: a.result ? { outcome: a.result.outcome, needs_you: a.result.needs_you, files: a.result.files.map((f) => ({ name: f.name, rel: f.rel, what: f.what, dir: !!f.dir })),
       place: a.result.place ? { kind: a.result.place.kind, name: a.result.place.name } : null } : null,
   });
@@ -423,6 +423,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     if (op === 'call') return t.execute(args && typeof args === 'object' ? args : {});
     throw new Error(`Unknown connection request: ${op}`);
   }
+  function pin(id, on) { const a = agents.get(String(id)); if (!a) return false; a.pin = !!on; tell('pin', a); saveState(a); return true; }
   function resume(a) {
     a.ask = null; a.told = true;
     if (a.state === 'waiting') { a.state = 'working'; a.workFrom = now(); const p = procs.get(a.id); if (p) p.event = now(); }
@@ -524,6 +525,8 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     return true;
   }
   function dismiss(id) { const a = agents.get(String(id)); if (!a) return; a.seen = true; if (!procs.has(a.id)) saveState(a); }
+  // Keeping a finished card (its pushpin, or the chat's pin_agent when a result is worth it): the row is told, so
+  // the corner keeps it until it is closed by hand instead of hiding on its own (roamies/agent-home.js).
 
   async function steer(id, message) {
     const a = agents.get(String(id)), p = procs.get(String(id));
@@ -581,17 +584,23 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
       parameters: z.object({ id: z.string().max(12) }),
       execute: async ({ id }) => report(id),
     },
+    {
+      name: 'pin_agent', description: `Keep an agent's finished card on its row in the corner (pin: true), or let it hide on its own again (false). A finished card hides a minute after its agent is done; pin one only when its result is worth keeping on screen.`,
+      parameters: z.object({ id: z.string().max(12), pin: z.boolean() }),
+      execute: async ({ id, pin: on }) => { if (!pin(id, on)) throw new Error(`No agent ${id}. The ids are in the Agents part of the live state.`); return on ? `Pinned ${id}: its card stays until ${userName} closes it.` : `${id}'s card hides on its own again.`; },
+    },
   ];
 
   return {
-    tools, loaded, check, stop, answer, openFile, openFolder, dismiss, steer, report,
+    tools, loaded, check, stop, answer, openFile, openFolder, dismiss, pin, steer, report,
     start, get: (id) => agents.get(String(id)), list: () => [...agents.values()],
     running: () => running().length,
     news: () => agentNews([...agents.values()], { launchAt }),
     markTold: (ids) => { for (const id of ids ?? []) { const a = agents.get(String(id)); if (a && a.told === false) { a.told = true; saveState(a); } } },
     liveText: () => liveAgentsText([...agents.values()], { now: now(), userName }),
-    // The overlay (re)loaded: it gets every agent still working, and failures not yet dismissed.
-    sync: () => { for (const a of agents.values()) if (a.state === 'working' || a.state === 'waiting' || (a.state === 'failed' && !a.seen)) tell('update', a); },
+    // The overlay (re)loaded: it gets every agent still working, and failures not yet dismissed. Waits for the
+    // agents read from their folders first, or a restart leaves the corner empty while that read is still going.
+    sync: () => { loaded.then(() => { for (const a of agents.values()) if (a.state === 'working' || a.state === 'waiting' || (a.state === 'failed' && !a.seen)) tell('update', a); }); },
     setAllow: (on) => { for (const p of procs.values()) if (p.child.connected) p.child.send({ t: 'allow', on: !!on }); },
     stopAll: () => { clearInterval(watch); for (const id of procs.keys()) stop(id, { state: 'stopped', reason: 'Roamies closed' }); },
   };
