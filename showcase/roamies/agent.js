@@ -4,6 +4,8 @@
 (() => {
   const R = window.Roamie;
   const { clamp, lerp } = R;
+  // Talking blips: the tiny per-syllable blip under speech. Set false to keep the voice clean.
+  const TALK_BLIPS = false;
 
   // ---------- dot-matrix glyphs: real font, supersampled, thresholded to two brightness levels ----------
   const CW = 6, CH = 10, SS = 4;
@@ -518,7 +520,7 @@
           if (bb.kind === 'speech') {
             if ('.!?'.includes(ch)) bb.wait = 0.2; else if (ch === ',') bb.wait = 0.08; else if (ch === '\n') bb.wait = 0.25;
             if (ch === '!') { k.sq.kick(3); bb.pop.v += 2.5; }
-            if (/[aeiouy]/i.test(ch)) k.S('blip', 0.85 + (ch.charCodeAt(0) % 7) * 0.06);
+            if (TALK_BLIPS && /[aeiouy]/i.test(ch)) k.S('blip', 0.85 + (ch.charCodeAt(0) % 7) * 0.06);
             mouthMode = /[aeiouAEIOU]/.test(ch) ? (/[oO]/.test(ch) ? 'talk2' : 'talk1') : /\s/.test(ch) ? null : 'flat';
             mouthT = 0.09;
           } else if (i % 9 === 0) k.S('tick');
