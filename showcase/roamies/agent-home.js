@@ -2,7 +2,7 @@
 // (its mini, what it's doing, how long, Stop), Allow / Don't allow when one waits for a yes, and, when one finishes,
 // a "made" shelf under it with what it made as tiles that open with one click. Same frame, glass and type as the
 // research card (agent-panel.js) and the ask field (ask-bar.js). Minis are drawn by minis.js. A finished one hides
-// on its own a minute after its agent is done, unless it is pinned (AUTO_HIDE_S below).
+// on its own half a minute after its agent is done, unless it is pinned (AUTO_HIDE_S below).
 // The overlay is click-through, so the host asks Roamie.homeHit(x, y) (and on Linux Roamie.homeRects()).
 // API: Roamie.agentHome.event(e, { from }) .hatch([x, y]) .hatchOff() .send (set by host.js)
 (() => {
@@ -22,7 +22,7 @@
   // A finished agent's card (a row that could not finish, or the shelf of what it made) hides on its own this many
   // seconds after the agent reported done, so the corner stays clean. Its pushpin, or pin_agent in the chat, keeps
   // it until its ×. One number for all of it: change it here.
-  const AUTO_HIDE_S = 60;
+  const AUTO_HIDE_S = 30;
   R.AGENT_AUTO_HIDE_S = AUTO_HIDE_S;
   // Seconds until a finished card hides on its own: 0 for one still running (those stay) and for a pinned one.
   R.agentHideAfter = (a) => ((a?.state === 'done' || a?.state === 'failed') && !a?.pin ? AUTO_HIDE_S : 0);
