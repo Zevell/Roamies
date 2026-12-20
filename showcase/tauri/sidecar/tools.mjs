@@ -1293,9 +1293,19 @@ Clears on dismissal, window change or next drawing. keep: true adds to existing 
       execute: async ({ title }) => chats.create(title),
     }, {
       name: 'switch_chat',
-      description: `Switch to another saved chat (id from list_chats) when ${userName} returns to a topic that chat covers, so the next message continues there with that chat's history. This exchange moves to that chat; the current chat keeps its earlier turns. Use only when the other chat's context is needed, not for an unrelated question. Say briefly that you switched chats.`,
+      description: `Switch to another saved chat (id from list_chats) when ${userName} returns to a topic that chat covers. This exchange moves there; the current chat keeps its earlier turns. Use only when that chat's context is needed. Say briefly that you switched chats.`,
       parameters: z.object({ id: z.string().min(1).max(64) }),
       execute: async ({ id }) => chats.switchTo(id),
+    }, {
+      name: 'chat_delete',
+      description: `Permanently delete a saved chat (id from list_chats) and its files. ONLY when explicitly asked; needs confirm: true and a reason. Refuses invalid, missing, corrupt or intro chats; current chat forces a new chat.`,
+      parameters: z.object({ id: z.string(), confirm: z.boolean(), reason: z.string() }),
+      execute: async (args) => chats.remove(args),
+    }, {
+      name: 'chat_scrub',
+      description: `Edit a saved chat (id from list_chats): remove all 1 to 20 literal terms from its text and folded archive. Needs confirm: true and a reason. Refuses invalid, missing, corrupt or intro chats; current scrub call, reply are scrubbed too.`,
+      parameters: z.object({ id: z.string(), terms: z.array(z.string()).min(1).max(20), caseSensitive: z.boolean().optional(), wholeWord: z.boolean().optional(), confirm: z.boolean(), reason: z.string() }),
+      execute: async (args) => chats.scrub(args),
     }] : []),
     ...(jobs ? [{
       name: 'schedule_job',

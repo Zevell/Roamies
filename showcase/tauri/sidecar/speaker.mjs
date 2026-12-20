@@ -87,7 +87,7 @@ export function voiceProblemText(what, name) {
 }
 
 // beatStore: { read(name), write(name, data) }, where beats made here are kept between runs (none: made again each run).
-export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, FishVoiceImpl = FishVoice, account = fishAccount, providers = {}, beatPhrases = BEATS, bundled = bundledBeats(), beatStore = null, LocalVoiceImpl = StudioVoice, localStatus = studioStatus, prewarmMs = PREWARM_MS,
+export function createSpeaker({ emit, onSay = () => {}, onProblem = () => {}, log = () => {}, FishVoiceImpl = FishVoice, account = fishAccount, providers = {}, beatPhrases = BEATS, bundled = bundledBeats(), beatStore = null, LocalVoiceImpl = StudioVoice, localStatus = studioStatus, prewarmMs = PREWARM_MS,
   keepWarmMs = KEEP_WARM_MS, keepWarmIdleMs = KEEP_WARM_IDLE_MS, studioQuietMs = STUDIO_QUIET_MS, now = () => Date.now(), setTimer = (f, ms) => setTimeout(f, ms), clearTimer = (h) => clearTimeout(h) }) {
   const all = { ...PROVIDERS, fish: { ...PROVIDERS.fish, Voice: FishVoiceImpl, account }, ...providers };
   let P = all.fish; // the service in use
@@ -234,7 +234,7 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
     };
     const me = {
       id,
-      say(s) { if (done) return; said.push(s); v.say(s); },
+      say(s) { if (done) return; onSay(s); said.push(s); v.say(s); },
       beat() { return false; },
       end() { if (!done) v.end(); },
       abort() { if (done) return; finish(); v?.abort(); },
@@ -321,7 +321,7 @@ export function createSpeaker({ emit, onProblem = () => {}, log = () => {}, Fish
       id,
       say(s) {
         if (done) return;
-        mark(s); said.push(s);
+        onSay(s); mark(s); said.push(s);
         const n = Buffer.byteLength(s);
         if (to && legs === 1 && !ahead && bytes + n > to.after && P.models.indexOf(to.model) > P.models.indexOf(onModel)) toLong();
         bytes += n;

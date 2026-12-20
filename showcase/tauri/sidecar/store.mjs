@@ -16,6 +16,11 @@ const SESSION_FILE = /^\d{8}-\d{6}-[a-z0-9]{6}\.json$/;
 const KEEP_SESSIONS = 60;
 
 const chains = new Map();
+const retired = new Set(); // chats fully deleted this run: stale or queued saves must never recreate them
+/** True only for a strict session id (never a path or other name). */
+export const isSessionId = (id) => typeof id === 'string' && SESSION_FILE.test(`${id}.json`);
+/** Mark a chat deleted in memory, so queued saves or folded archives cannot bring it back. */
+export const retireSession = (id) => { if (isSessionId(id)) retired.add(id); };
 /** Atomic JSON write. `backup` keeps the previous version as <file>.bak. */
 export function writeJson(file, data, { backup = false } = {}) {
   const run = async () => {
@@ -76,14 +81,14 @@ export async function loadLatestSession() {
   let best = null;
   for (const n of names) {
     const s = readJson(path.join(SESSIONS, n));
-    if (s?.version === 1 && Array.isArray(s.messages) && s.messages.length && s.kind !== 'intro') {
+    if (s?.version === 1 && Array.isArray(s.messages) && s.messages.length && s.kind !== 'intro' && !retired.has(s.id)) {
       if (!best || (s.lastActiveAt ?? s.startedAt ?? 0) > (best.lastActiveAt ?? best.startedAt ?? 0)) best = s;
     }
   }
   return best;
 }
 
-export const saveSession = (s) => (s?.messages.length ? writeJson(path.join(SESSIONS, `${s.id}.json`), s) : Promise.resolve());
+export const saveSession = (s) => (s?.messages.length && !retired.has(s.id) ? writeJson(path.join(SESSIONS, `${s.id}.json`), s) : Promise.resolve());
 
 /** Every saved chat, newest active first. Get to Know Me chats are not listed. */
 export async function listSessions() {
@@ -92,22 +97,191 @@ export async function listSessions() {
   const out = [];
   for (const n of names) {
     const s = readJson(path.join(SESSIONS, n));
-    if (s?.version === 1 && Array.isArray(s.messages) && s.kind !== 'intro') out.push(s);
+    if (s?.version === 1 && Array.isArray(s.messages) && s.kind !== 'intro' && !retired.has(s.id)) out.push(s);
   }
   return out.sort((a, b) => (b.lastActiveAt ?? b.startedAt ?? 0) - (a.lastActiveAt ?? a.startedAt ?? 0));
 }
 
 /** One saved chat by id (null if missing, unreadable or the id isn't a session id). */
 export function loadSession(id) {
-  if (typeof id !== 'string' || !SESSION_FILE.test(`${id}.json`)) return null;
+  if (!isSessionId(id) || retired.has(id)) return null;
   const s = readJson(path.join(SESSIONS, `${id}.json`));
   return s?.version === 1 && Array.isArray(s.messages) ? s : null;
 }
 
 /** Removes one session file by id (housekeeping only: a chat left with no turns). */
 export async function deleteSession(id) {
-  if (typeof id !== 'string' || !SESSION_FILE.test(`${id}.json`)) return false;
+  if (!isSessionId(id)) return false;
   return fs.unlink(path.join(SESSIONS, `${id}.json`)).then(() => true, () => false);
+}
+
+/**
+ * Completely removes a saved chat: its session, folded archive and every backup, corrupt or temp file
+ * for that exact id. The id is retired first so queued saves or archives cannot recreate it; already
+ * queued writes are flushed before the files are unlinked. Never touches any other chat or shared data.
+ */
+export async function deleteSessionCompletely(id) {
+  if (!isSessionId(id)) throw new Error('Invalid chat id.');
+  retireSession(id);
+  await flushWrites();
+  let entries = [];
+  try { entries = await fs.readdir(SESSIONS, { withFileTypes: true }); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  const removed = [];
+  for (const e of entries) {
+    if (!e.isFile()) continue;
+    if (e.name !== `${id}.json` && !e.name.startsWith(`${id}.`)) continue;
+    await fs.unlink(path.join(SESSIONS, e.name)).then(() => removed.push(e.name), () => {});
+  }
+  return removed;
+}
+
+// ---------- scrubbing chat text ----------
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const SCRUB_SKIP = new Set(['role', 'type', 'id', 'toolCallId', 'name', 'isError', 'version', 'provider', 'model', 'mediaType', 'mimeType', 'data', 'signature', 'kind']);
+
+/** Literal word/character scrubber: removes every match (not regex), optional case and whole-word matching. */
+export function makeScrubber(terms, { caseSensitive = false, wholeWord = false } = {}) {
+  if (!Array.isArray(terms) || !terms.length) throw new Error('Give 1 to 20 terms to remove. Nothing was changed.');
+  if (terms.length > 20) throw new Error('Give at most 20 terms to remove. Nothing was changed.');
+  const clean = [];
+  for (const term of terms) {
+    if (typeof term !== 'string' || !term.length) throw new Error('Every term must be a non-empty string. Nothing was changed.');
+    if (term.length > 200) throw new Error('Each term must be 200 characters or fewer. Nothing was changed.');
+    if (!clean.includes(term)) clean.push(term);
+  }
+  clean.sort((a, b) => b.length - a.length);
+  const parts = clean.map((term) => {
+    const esc = escapeRe(term);
+    if (!wholeWord) return esc;
+    const left = /[\p{L}\p{N}_]/u.test(term[0]) ? '(?<![\\p{L}\\p{N}_])' : '';
+    const right = /[\p{L}\p{N}_]/u.test(term[term.length - 1]) ? '(?![\\p{L}\\p{N}_])' : '';
+    return `${left}${esc}${right}`;
+  });
+  const re = new RegExp(parts.join('|'), `g${caseSensitive ? '' : 'i'}u`);
+  const scrub = (text) => {
+    let count = 0;
+    const out = text.replace(re, () => { count++; return ''; });
+    return { text: out, count };
+  };
+  return { scrub, terms: clean };
+}
+
+function scrubTree(value, scrub, stats, inArgs = false) {
+  if (typeof value === 'string') {
+    const r = scrub(value);
+    if (!r.count) return value;
+    stats.replacements += r.count;
+    stats.fields += 1;
+    return r.text;
+  }
+  if (Array.isArray(value)) return value.map((v) => scrubTree(v, scrub, stats, inArgs));
+  if (!value || typeof value !== 'object') return value;
+  if (!inArgs && value.type === 'image') return value; // never touch image binary data
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (k === 'args') out[k] = scrubTree(v, scrub, stats, true);
+    else if (!inArgs && SCRUB_SKIP.has(k)) out[k] = v;
+    else out[k] = scrubTree(v, scrub, stats, inArgs);
+  }
+  return out;
+}
+
+function scrubSessionWith(s, scrub) {
+  const stats = { replacements: 0, fields: 0 };
+  if (typeof s.title === 'string') {
+    const r = scrub(s.title);
+    if (r.count) { s.title = r.text; stats.replacements += r.count; stats.fields += 1; }
+  }
+  if (Array.isArray(s.messages)) s.messages = s.messages.map((m) => scrubTree(m, scrub, stats));
+  return stats;
+}
+
+/** Removes all literal occurrences of `terms` from a session object in place (title + messages). */
+export function scrubSession(s, terms, options = {}) {
+  return scrubSessionWith(s, makeScrubber(terms, options).scrub);
+}
+
+async function writeText(file, text) {
+  const run = async () => {
+    await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+    const tmp = `${file}.${process.pid}.${randomBytes(3).toString('hex')}.tmp`;
+    const fh = await fs.open(tmp, 'w', 0o600);
+    try { await fh.writeFile(text); await fh.sync(); } finally { await fh.close(); }
+    await fs.rename(tmp, file);
+  };
+  const next = (chains.get(file) ?? Promise.resolve()).then(run, run);
+  chains.set(file, next.catch(() => {}));
+  return next.catch((e) => console.error(`[store] write ${path.basename(file)} failed`, e));
+}
+
+async function readFoldedLines(file) {
+  let raw;
+  try { raw = await fs.readFile(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+  const lines = raw.split('\n');
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    try { JSON.parse(line); } catch { throw new Error('Chat archive is unreadable; nothing was changed.'); }
+  }
+  return lines;
+}
+
+/** Scrubs the folded raw-turn archive for one chat, if it has one. */
+export async function scrubFoldedArchive(id, terms, options = {}) {
+  if (!isSessionId(id)) throw new Error('Invalid chat id.');
+  const scrub = makeScrubber(terms, options);
+  await flushWrites();
+  const file = path.join(SESSIONS, `${id}.folded.jsonl`);
+  const lines = await readFoldedLines(file);
+  if (!lines) return { replacements: 0, fields: 0 };
+  const stats = { replacements: 0, fields: 0 };
+  const out = lines.map((line) => {
+    if (!line.trim()) return line;
+    return JSON.stringify(scrubTree(JSON.parse(line), scrub.scrub, stats));
+  });
+  if (stats.replacements) await writeText(file, out.join('\n'));
+  return stats;
+}
+
+/** Scrubs one saved chat (session JSON + folded archive) safely: both are validated before either is written. */
+export async function scrubChatFiles(id, terms, options = {}, { allowMissing = false } = {}) {
+  if (!isSessionId(id)) throw new Error('Invalid chat id.');
+  const scrub = makeScrubber(terms, options);
+  await flushWrites();
+  const file = path.join(SESSIONS, `${id}.json`);
+  let s = null;
+  if (existsSync(file)) {
+    s = readJson(file);
+    if (!s || s.version !== 1 || !Array.isArray(s.messages)) throw new Error(`No readable chat with id ${id}. Nothing was changed.`);
+  } else if (!allowMissing) {
+    throw new Error(`No readable chat with id ${id}. Nothing was changed.`);
+  }
+  const foldedFile = path.join(SESSIONS, `${id}.folded.jsonl`);
+  const lines = await readFoldedLines(foldedFile);
+  const stats = { replacements: 0, fields: 0, foldedReplacements: 0, foldedFields: 0 };
+  let sessionChanged = false;
+  if (s) {
+    const r = scrubSessionWith(s, scrub.scrub);
+    sessionChanged = r.replacements > 0;
+    stats.replacements += r.replacements;
+    stats.fields += r.fields;
+  }
+  let out = null;
+  if (lines) {
+    const foldStats = { replacements: 0, fields: 0 };
+    out = lines.map((line) => {
+      if (!line.trim()) return line;
+      return JSON.stringify(scrubTree(JSON.parse(line), scrub.scrub, foldStats));
+    });
+    if (foldStats.replacements) {
+      stats.foldedReplacements = foldStats.replacements;
+      stats.foldedFields = foldStats.fields;
+      stats.replacements += foldStats.replacements;
+      stats.fields += foldStats.fields;
+    }
+  }
+  if (sessionChanged && s) await writeJson(file, s);
+  if (stats.foldedReplacements && out) await writeText(foldedFile, out.join('\n'));
+  return stats;
 }
 
 const clipTitle = (t) => { const s = String(t).replace(/\s+/g, ' ').trim(); return s.length > 60 ? `${s.slice(0, 59)}…` : s; };
@@ -154,10 +328,17 @@ export async function pruneSessions() {
 
 /** Keeps the raw turns a summary replaced, on this computer only, next to their session. */
 export async function archiveFolded(id, messages) {
-  if (!messages.length || !/^\d{8}-\d{6}-[a-z0-9]{6}$/.test(id)) return;
-  await fs.mkdir(SESSIONS, { recursive: true, mode: 0o700 });
-  const at = Date.now();
-  await fs.appendFile(path.join(SESSIONS, `${id}.folded.jsonl`), messages.map((m) => JSON.stringify({ at, ...m })).join('\n') + '\n', { mode: 0o600 });
+  if (!messages.length || !isSessionId(id) || retired.has(id)) return;
+  const file = path.join(SESSIONS, `${id}.folded.jsonl`);
+  const run = async () => {
+    if (retired.has(id)) return;
+    await fs.mkdir(SESSIONS, { recursive: true, mode: 0o700 });
+    const at = Date.now();
+    await fs.appendFile(file, messages.map((m) => JSON.stringify({ at, ...m })).join('\n') + '\n', { mode: 0o600 });
+  };
+  const next = (chains.get(file) ?? Promise.resolve()).then(run, run);
+  chains.set(file, next.catch(() => {}));
+  return next.catch((e) => console.error(`[store] archive ${path.basename(file)} failed`, e));
 }
 
 // Screenshots stay in memory for the current turn only: never written to disk. The marker says the

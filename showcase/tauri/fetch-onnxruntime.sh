@@ -11,6 +11,7 @@ NUPKG_SHA256="7e35fdb4f5adb62f01e60798e2e5ed05108f5fbbe1cca03fbcc37903cf7c5e3b"
 TRIPLE="${1:-$(rustc -vV | sed -n 's/^host: //p')}"
 case "$TRIPLE" in
   x86_64-pc-windows-msvc) RID="win-x64"; LIB="onnxruntime.dll" ;;
+  x86_64-pc-windows-gnu) RID="win-x64"; LIB="onnxruntime.dll" ;;
   aarch64-pc-windows-msvc) RID="win-arm64"; LIB="onnxruntime.dll" ;;
   x86_64-unknown-linux-gnu) RID="linux-x64"; LIB="libonnxruntime.so" ;;
   aarch64-unknown-linux-gnu) RID="linux-arm64"; LIB="libonnxruntime.so" ;;

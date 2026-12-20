@@ -260,8 +260,8 @@ assert.equal(stopped.getMessages().at(-1).content[0].isError, true, 'the open to
   assert.deepEqual(listed.map(schema), eager.map(schema));
   const core = listed.filter(t => t._meta['anthropic/alwaysLoad']).map(t => t.name);
   assert.ok(core.includes('read_file') && core.includes('web_search'));
-  for (const name of ['run_command', 'list_chats', 'peek_chat', 'new_chat', 'switch_chat']) assert.ok(core.includes(name), `${name} is available on turn one`);
-  assert.ok(core.length <= 13);
+  for (const name of ['run_command', 'list_chats', 'peek_chat', 'new_chat', 'switch_chat', 'chat_delete', 'chat_scrub']) assert.ok(core.includes(name), `${name} is available on turn one`);
+  assert.ok(core.length <= 15);
   for (const name of ['list_jobs', 'draw', 'add_connection', 'send_agent']) assert.ok(!core.includes(name));
 }
 

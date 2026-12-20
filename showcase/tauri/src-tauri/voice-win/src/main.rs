@@ -170,6 +170,10 @@ const WAKE_PREROLL: f64 = 0.3;
 const WAKE_PAUSE: f64 = 0.7;
 const WAKE_LONGEST: f64 = 2.5;
 const WAKE_COOLDOWN: f64 = 2.0;
+// Barge-in: while Roamies answers or speaks, the mic is read in short rolling windows instead of waiting for a pause
+// its own voice never leaves. What it just said can echo on the mic for a few seconds; heard back, it's its own voice.
+const WAKE_BARGE: f64 = 1.2;
+const ECHO_KEEP: f64 = 10.0;
 
 /// The room's steady noise on the level scale, so background noise (a fan, a TV, a busy room) doesn't count as talking
 /// and keep a hands-free take open (#64). It starts at the take's first reading, falls almost at once to a quieter
@@ -200,6 +204,11 @@ impl NoiseFloor {
         self.level += (v - self.level) * (dt / tau).min(1.0);
         voice
     }
+}
+
+/// A word heard nearly the same (edit distance 1 on 4+ letters counts as the same word, for echo on the mic).
+fn word_near(a: &str, b: &str) -> bool {
+    a == b || (a.chars().count() >= 4 && b.chars().count() >= 4 && wake::edits(a, b) <= 1)
 }
 
 /// What was said, ignoring case and punctuation: a re-read that only moves a comma isn't new words.
@@ -244,7 +253,8 @@ struct Voice {
     final_until: Option<f64>,
     test_audio: Option<PathBuf>,
     ink: ink::Ink,
-    // Wake word: on in settings; held off while Roamies answers and speaks; resting just after a take.
+    // Wake word: on in settings; kept listening while Roamies answers and speaks, so the phrase talks over it
+    // (barge-in); resting just after a take.
     wake_on: bool,
     wake_hold: bool,
     wake: wake::WakeWord,
@@ -258,6 +268,10 @@ struct Voice {
     utter_at: f64,
     utter_read: bool,
     wake_reading: bool,
+    // What Roamies said out loud, with when, so its own voice on the mic (echo) isn't heard as the wake word.
+    echoes: Vec<(f64, String)>,
+    // Last time the mic was loud enough to be speech, whether or not the noise floor called it a voice.
+    loud_at: f64,
     // This take was started by the phrase, which took this many words: they aren't part of what was said.
     woke: bool,
     wake_words: usize,
@@ -311,6 +325,8 @@ impl Voice {
             utter_at: 0.0,
             utter_read: false,
             wake_reading: false,
+            echoes: Vec::new(),
+            loud_at: 0.0,
             woke: false,
             wake_words: 0,
             tx,
@@ -385,7 +401,7 @@ impl Voice {
                 if chord && !prev && !self.blocked {
                     self.stop_wake();
                     self.arm(now);
-                } else if !self.wake_on || self.wake_hold {
+                } else if !self.wake_on {
                     self.stop_wake();
                 }
             }
@@ -592,6 +608,9 @@ impl Voice {
         if self.phase == Phase::Wake && self.floor.at.is_none() {
             log("wake: receiving audio");
         }
+        if v > SPEECH_LEVEL {
+            self.loud_at = now;
+        }
         let voice = self.floor.is_voice(v, now);
         self.voice_run = if voice { self.voice_run + dt } else { 0.0 };
         if voice {
@@ -715,22 +734,23 @@ impl Voice {
         log(&format!("wake word {}", if on { "on" } else { "off" }));
         if !on {
             self.stop_wake();
+            self.echoes.clear();
         }
     }
 
     fn set_wake_hold(&mut self, on: bool) {
         if self.wake_on && on != self.wake_hold {
-            log(if on { "wake: paused while Roamies answers" } else { "wake: resumed" });
+            log(if on { "wake: listening through the reply, ready to be talked over" } else { "wake: free" });
         }
-        self.wake_hold = on;
-        if on {
-            self.stop_wake();
+        self.wake_hold = on; // the hold no longer pauses listening: the phrase talks over the reply (barge-in)
+        if !on {
+            self.echoes.clear(); // the reply is over (or stopped): nothing of its voice is still playing
         }
     }
 
     // Never asks for anything: wake listening starts only once the model is there and the mic is allowed.
     fn wake_allowed(&mut self, now: f64) -> bool {
-        if !self.wake_on || self.wake_hold || self.engine.is_none() || now < self.wake_cooldown_until || now < self.wake_retry_at {
+        if !self.wake_on || self.engine.is_none() || now < self.wake_cooldown_until || now < self.wake_retry_at {
             return false;
         }
         if !keys::mic_allowed() {
@@ -750,6 +770,7 @@ impl Voice {
         self.utter = None;
         self.utter_read = false;
         self.wake_reading = false;
+        self.loud_at = 0.0;
         self.voice_at = now;
         self.heard_at = now;
         match self.open_audio() {
@@ -793,9 +814,13 @@ impl Voice {
                 log(if self.floor.at.is_none() { "wake: no audio frames after 10 s" } else { "wake: audio arriving, no speech detected in 10 s" });
             }
         }
-        let quiet = now - self.voice_at >= WAKE_PAUSE;
+        let hold = self.wake_hold;
+        // Barge-in: Roamies' own voice keeps the mic loud, so sound (not just a detected voice) decides quiet, and the
+        // window read is shorter.
+        let quiet = now - self.voice_at >= WAKE_PAUSE && !(hold && now - self.loud_at < WAKE_PAUSE);
+        let longest = if hold { WAKE_BARGE } else { WAKE_LONGEST };
         if let Some(start) = self.utter {
-            if !self.utter_read && !self.wake_reading && (quiet || now - self.utter_at >= WAKE_LONGEST) {
+            if !self.utter_read && !self.wake_reading && (quiet || now - self.utter_at >= longest) {
                 self.utter_read = true;
                 self.wake_check_at = None;
                 let audio = {
@@ -807,7 +832,7 @@ impl Voice {
                 }
                 return;
             }
-            if self.utter_read && !self.wake_reading && quiet {
+            if self.utter_read && !self.wake_reading && (quiet || hold) {
                 self.utter = None;
             }
         }
@@ -820,6 +845,64 @@ impl Voice {
                 buf.drain(..cut);
             }
         }
+        // Barge-in: Roamies is answering or speaking and sound is coming in. Open a fresh window from the tail of
+        // what's buffered, rather than waiting for a quiet gap the reply's own voice never leaves.
+        if hold && self.utter.is_none() && !self.wake_reading && now - self.loud_at < WAKE_PAUSE {
+            let len = self.buf.lock().unwrap().len();
+            let pre = (WAKE_PREROLL * RATE as f64) as usize;
+            self.utter = Some(len.saturating_sub(pre));
+            self.utter_at = now;
+            self.utter_read = false;
+        }
+    }
+
+    /// Keeps what Roamies is about to say for a few seconds, to tell its own voice heard back on the mic (echo).
+    fn add_echo(&mut self, text: &str) {
+        let said = words(text);
+        if said.is_empty() {
+            return;
+        }
+        let now = self.now();
+        self.echoes.retain(|(at, _)| now - *at <= ECHO_KEEP);
+        self.echoes.push((now, said));
+    }
+
+    /// Whether what was heard is just Roamies' own voice coming back through the mic, not the user talking over it.
+    fn is_echo(&self, text: &str, rest: &str) -> bool {
+        let heard_text = words(text);
+        let heard: Vec<&str> = heard_text.split_whitespace().collect();
+        if heard.is_empty() {
+            return false;
+        }
+        let after = words(rest).split_whitespace().count();
+        let phrase_len = heard.len().saturating_sub(after).max(1).min(heard.len());
+        let phrase = &heard[..phrase_len];
+        let now = self.now();
+        let said: Vec<String> = self.echoes.iter().filter(|(at, _)| now - *at <= ECHO_KEEP).map(|(_, t)| t.clone()).collect();
+        if said.is_empty() {
+            return false;
+        }
+        // Only the wake phrase, with nothing after it: the user saying it over a reply isn't its own voice, unless
+        // Roamies' own sentence was only the phrase. A longer reply that merely mentions the word must not block it.
+        if after == 0 {
+            return said.iter().any(|s| {
+                let w: Vec<&str> = s.split_whitespace().collect();
+                w.len() == heard.len() && w.iter().zip(&heard).all(|(s, h)| word_near(h, s))
+            });
+        }
+        let spoken: Vec<&str> = said.iter().flat_map(|s| s.split_whitespace()).collect();
+        // The wake phrase itself must have just been said by Roamies: a user talking over it says words its reply
+        // doesn't contain.
+        if !phrase.iter().all(|p| spoken.iter().any(|s| word_near(p, s))) {
+            return false;
+        }
+        // The heard text is a slice of what Roamies said (allowing a misheard word or a cut at either end).
+        if spoken.len() >= heard.len() && spoken.windows(heard.len()).any(|w| w.iter().zip(&heard).all(|(s, h)| word_near(h, s))) {
+            return true;
+        }
+        // Nearly all of it was just said (longer reads with a word or two misheard).
+        let hits = heard.iter().filter(|h| spoken.iter().any(|s| word_near(h, s))).count();
+        heard.len() >= 3 && hits * 10 >= heard.len() * 8
     }
 
     fn on_wake_text(&mut self, take: u64, text: String) {
@@ -838,6 +921,10 @@ impl Voice {
             }
             return;
         };
+        if self.is_echo(&text, &rest) {
+            log("wake: heard its own voice, listening again");
+            return;
+        }
         log(&format!("wake: heard the phrase (distance {})", scan.distance.unwrap_or(0)));
         let now = self.now();
         // Same mic, same buffer from where the phrase began: the rest of the sentence is already the take's start.
@@ -889,8 +976,13 @@ impl Voice {
                     let ok = self.wake.set_name(msg.get("word").and_then(Value::as_str));
                     log(if !ok { "wake name refused" } else if self.wake.custom().is_some() { "wake name: custom" } else { "wake name: Roamies" });
                 }
-                // Roamies is answering or speaking: don't listen for the phrase (it mustn't wake itself).
+                // Roamies is answering or speaking: the phrase still wakes it, talking over the reply (barge-in).
                 Some("wake_hold") => self.set_wake_hold(msg.get("on").and_then(Value::as_bool) == Some(true)),
+                // What Roamies is about to say: kept briefly so its own voice on the mic (echo) isn't the wake phrase.
+                Some("echo") => {
+                    let text = msg.get("text").and_then(Value::as_str).unwrap_or("");
+                    self.add_echo(text);
+                }
                 Some("chord") => {
                     let mods: Vec<String> = msg.get("mods").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
                     self.set_chord(&mods);
@@ -1276,23 +1368,77 @@ mod tests {
     }
 
     #[test]
-    fn holding_the_wake_word_closes_the_mic_and_drops_its_read() {
+    fn the_wake_word_keeps_listening_while_roamies_answers_and_talks_over_it() {
         let (mut v, jobs, wav) = voice();
         wake_cmd(&mut v, "wake", true);
         v.tick();
         let job = heard_something(&mut v, &jobs);
         wake_cmd(&mut v, "wake_hold", true);
-        assert_eq!(v.phase, Phase::Idle);
-        assert!(v.source.is_none(), "the mic is off while Roamies answers");
+        assert_eq!(v.phase, Phase::Wake, "the mic stays on while Roamies answers");
+        assert!(v.source.is_some(), "barge-in: the phrase can still be heard mid-reply");
         v.handle(Ev::Text { take: job.take, text: "Hey Roamies".into(), last: false, wake: true });
+        assert_eq!(v.phase, Phase::HandsFree, "hearing the phrase mid-reply starts a take that talks over it");
+        assert!(v.woke);
+        let _ = std::fs::remove_file(wav);
+    }
+
+    #[test]
+    fn roamies_own_voice_is_not_the_wake_word_and_barge_in_still_hears_the_user() {
+        let (mut v, jobs, wav) = voice();
+        wake_cmd(&mut v, "wake", true);
         v.tick();
-        assert_eq!(v.phase, Phase::Idle, "the read that was under way doesn't wake it");
-        wake_cmd(&mut v, "wake_hold", false);
+        wake_cmd(&mut v, "wake_hold", true);
+        v.handle(Ev::Cmd(json!({ "cmd": "echo", "text": "Hey Roamies, the meeting is at noon." })));
+        let job = heard_something(&mut v, &jobs);
+        v.voice_at = v.now(); // the reply's own voice is still going: no quiet gap
+        v.handle(Ev::Text { take: job.take, text: "Hey Romies, the meeting is at noon.".into(), last: false, wake: true });
+        assert_eq!(v.phase, Phase::Wake, "its own voice heard back doesn't wake it");
+        assert!(!v.woke);
+        // Still talking: the mic is read again without waiting for a pause.
+        v.on_level(0.6);
         v.tick();
-        assert_eq!(v.phase, Phase::Wake);
-        wake_cmd(&mut v, "wake", false);
-        assert_eq!(v.phase, Phase::Idle);
-        assert!(v.source.is_none());
+        assert!(v.utter.is_some(), "a fresh barge-in window opens while the reply goes on");
+        v.utter_at -= WAKE_BARGE;
+        v.tick();
+        let next = jobs.try_recv().expect("another wake read mid-reply");
+        assert!(next.wake);
+        v.voice_at = v.now();
+        v.handle(Ev::Text { take: next.take, text: "Hey Roamies, stop".into(), last: false, wake: true });
+        assert_eq!(v.phase, Phase::HandsFree, "the user still talks over it");
+        assert_eq!(v.best, "stop");
+        assert!(v.woke);
+        let _ = std::fs::remove_file(wav);
+    }
+
+    #[test]
+    fn a_standalone_wake_word_still_cuts_in_when_a_reply_mentions_it() {
+        // The user says just the wake word while Roamies' own sentence contains it: that's the user interrupting.
+        let (mut v, jobs, wav) = voice();
+        v.handle(Ev::Cmd(json!({ "cmd": "wake_name", "word": "Cortana" })));
+        wake_cmd(&mut v, "wake", true);
+        v.tick();
+        wake_cmd(&mut v, "wake_hold", true);
+        v.handle(Ev::Cmd(json!({ "cmd": "echo", "text": "Second interrupt test, say Cortana to cut me off." })));
+        let job = heard_something(&mut v, &jobs);
+        v.voice_at = v.now();
+        v.handle(Ev::Text { take: job.take, text: "Cortana".into(), last: false, wake: true });
+        assert_eq!(v.phase, Phase::HandsFree, "a standalone wake word is the user, not the reply's echo");
+        assert!(v.woke);
+        assert_eq!(v.best, "");
+        let _ = std::fs::remove_file(wav);
+
+        // But a reply whose whole sentence is the wake phrase must not wake itself.
+        let (mut v, jobs, wav) = voice();
+        v.handle(Ev::Cmd(json!({ "cmd": "wake_name", "word": "Cortana" })));
+        wake_cmd(&mut v, "wake", true);
+        v.tick();
+        wake_cmd(&mut v, "wake_hold", true);
+        v.handle(Ev::Cmd(json!({ "cmd": "echo", "text": "Cortana." })));
+        let job = heard_something(&mut v, &jobs);
+        v.voice_at = v.now();
+        v.handle(Ev::Text { take: job.take, text: "Cortana".into(), last: false, wake: true });
+        assert_eq!(v.phase, Phase::Wake, "its own wake phrase alone is still ignored");
+        assert!(!v.woke);
         let _ = std::fs::remove_file(wav);
     }
 

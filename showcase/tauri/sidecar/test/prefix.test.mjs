@@ -74,12 +74,12 @@ const full = [
   'take_screenshot', 'pin_avatar', ...(hands ? ['list_windows', ...(linux ? ['window_control', 'pointer_drag'] : []), 'read_window', 'act_in_app'] : []),
   'draw', 'see_photo', 'read_file', 'list_files', 'search_files', 'write_file', 'run_command', 'web_search', 'web_fetch', 'open',
   'remember_commitment', 'update_commitment', 'forget_fact', 'plan_steps', 'show_list', 'snooze_reminder', 'list_commitments',
-  'list_chats', 'peek_chat', 'new_chat', 'switch_chat',
+  'list_chats', 'peek_chat', 'new_chat', 'switch_chat', 'chat_delete', 'chat_scrub',
   'schedule_job', 'update_job', 'list_jobs', 'use_skill', 'install_skill', 'save_skill', 'forget_skill',
   ...(hands ? ['start_focus', 'stop_focus'] : []), 'about_roamies', 'send_agent', 'tell_agent', 'stop_agent', 'answer_agent', 'agent_report', 'pin_agent',
   'add_connection', 'remove_connection', 'connection_tools', 'use_connection', ...(linux ? ['desktop_snapshot'] : []),
 ];
-const lite = ['web_search', 'open', 'remember_commitment', 'update_commitment', 'forget_fact', 'show_list', 'snooze_reminder', 'list_commitments', 'list_chats', 'peek_chat', 'new_chat', 'switch_chat', 'about_roamies'];
+const lite = ['web_search', 'open', 'remember_commitment', 'update_commitment', 'forget_fact', 'show_list', 'snooze_reminder', 'list_commitments', 'list_chats', 'peek_chat', 'new_chat', 'switch_chat', 'chat_delete', 'chat_scrub', 'about_roamies'];
 // Optional: point PYTHON at an interpreter with tiktoken installed.
 function measure() {
   const inputs = modes.map(mode => { const { cold, repeated } = fixture(mode); return [cold, repeated]; });

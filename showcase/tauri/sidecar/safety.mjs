@@ -135,6 +135,7 @@ export function redactArgs(name, args = {}) {
   if (name === 'use_connection') return { ...args, args: len(args.args) };
   if (name === 'save_skill') return { ...args, steps: len(args.steps) };
   if (name === 'schedule_job') return { ...args, brief: len(args.brief) };
+  if (name === 'chat_scrub') return { ...args, terms: len(args.terms) }; // terms are removed text: never log them
   return args;
 }
 

@@ -10,6 +10,7 @@ case "$TRIPLE" in
   aarch64-apple-darwin) PKG="darwin-arm64"; EXT="tar.gz" ;;
   x86_64-apple-darwin) PKG="darwin-x64"; EXT="tar.gz" ;;
   x86_64-pc-windows-msvc) PKG="win-x64"; EXT="zip" ;;
+  x86_64-pc-windows-gnu) PKG="win-x64"; EXT="zip" ;;
   aarch64-pc-windows-msvc) PKG="win-arm64"; EXT="zip" ;;
   x86_64-unknown-linux-gnu) PKG="linux-x64"; EXT="tar.xz" ;;
   aarch64-unknown-linux-gnu) PKG="linux-arm64"; EXT="tar.xz" ;;

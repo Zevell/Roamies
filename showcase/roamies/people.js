@@ -115,6 +115,36 @@
         rows: ['...hhhhh...', '..hhhhhhhh.', '.hhhssshhhh', '.hssssssshT', '.sssssssshT', '..ssssssshT', '...ssssshTt', '....zszhTt.', '..CCkwkCtCC'],
       },
     },
+    // Cortana (Halo): a chin-length bob with a side-swept fringe, a glowing face and bright ringed eyes, and bare
+    // hologram shoulders (no clothes). Both ends of her bob tuck in toward her chin.
+    cortana: {
+      L: {
+        w: 29, cy: 14, fade: 5, eye: [2, 12], mouth: 19, tail: [9, 23],
+        patch: [[5, 15, 'hhhh'], [6, 15, 'hhh'], [7, 16, 'hhh'], [8, 17, 'hh'], [6, 10, 'h'], [7, 11, 'h'], [8, 12, 'h']],
+        rows: [
+          '.........hhhhhh', '.......hhHHHHHH', '.....hhHHHHHHHH', '....hhHHhhhhhhh', '...hhhhhhhhhhhh',
+          '..hhhhhhsssssss', '..hhhhhssssssss', '.hhhhhhssssssss', '.hhhhhsssssssss', '.thhhhsssssssss',
+          '.tthhhsssssssss', '.tthhhsssssssss', '.tthhssssssssss', '.tthhssssssssss', '.tthhhsssssssss',
+          '.tthhhsssssssss', '.tthhh.ssssssss', '.tthhh..sssssss', '.tthhh...ssssss', '.tthhh....sssss',
+          '..tthhh...zssss', '...tthhh...zsss', '....tthhh...zss', '.....tthhh..zss', '..........sssss',
+          '......zssssssss', '...zzssssssssss', '..zssssssssssss', '.zsssssssssssss', 'zssssssssssssss',
+        ],
+      },
+      S: {
+        w: 17, cy: 8, fade: 3, eye: [2, 8], mouth: 11, tail: [4, 14],
+        patch: [[5, 10, 'hh'], [6, 10, 'hh'], [7, 10, 'hh'], [6, 6, 'h'], [7, 6, 'h']],
+        rows: [
+          '...hhhhhh', '..hhHHHHH', '.hhHHhhhh', '.hhhhhhhh', 'thhhhssss', 'thhhsssss', 'thhhsssss', 'thhssssss',
+          'thhssssss', 'thhssssss', 'thh.sssss', 'thh...sss', '.tth..sss', '..tth.sss', '...tth.zs',
+          '....sssss', '..zzsssss',
+        ],
+      },
+      X: {
+        w: 11, cy: 4, fade: 1, eye: [1, 3], mouth: 5, tail: [3, 7],
+        patch: [[3, 6, 'hh'], [4, 3, 'h']],
+        rows: ['..hhhh', '.hHHHh', 'hhhhhh', 'hhhsss', 'thssss', 'th.sss', 'th..ss', 't...zs', '..zsss'],
+      },
+    },
     // Ultren: a chrome war machine, front on. A segmented skull with a crest down the middle, an angry brow
     // over deep sockets with glowing slit eyes, hooks sweeping down from the temples, a long narrow jaw, a cabled neck
     // and heavy armoured shoulders.
@@ -218,6 +248,12 @@
       L: { open: ['.22200', '00000.', '04110.', '01110.', '.222..'], wide: ['.22200', '00000.', '04110.', '01110.', '01110.', '.222..'], shut: ['......', '......', '....00', '00000.', '.0.0..'], happy: ['......', '......', '.000.0', '0...0.'], dizzy: ['0...0', '.0.0.', '..0..', '.0.0.', '0...0'], sleepy: ['......', '......', '......', '00000.', '....00'] },
       S: { open: ['00', '40'], wide: ['00', '40', '00'], shut: ['..', '00'], happy: ['.0.', '0.0'], dizzy: ['0.0', '.0.'], sleepy: ['..', '00'] },
       X: { open: ['0', '0'], wide: ['0', '0'], shut: ['.', '0'], happy: ['0'], dizzy: ['0'], sleepy: ['.', '0'] },
+    },
+    // Cortana: bright ringed eyes with a glow underneath.
+    cortana: {
+      L: { open: ['.0000.', '044110', '041110', '011100', '..22..'], wide: ['.0000.', '044110', '044110', '041110', '011100', '..22..'], shut: ['......', '......', '......', '000000', '..22..'], happy: ['......', '..000.', '.0...0', '......'], dizzy: ['0....0', '.0..0.', '..00..', '.0..0.', '0....0'], sleepy: ['......', '......', '......', '000000', '......'] },
+      S: { open: ['44', '41', '10'], wide: ['44', '44', '41', '10'], shut: ['..', '..', '00'], happy: ['.0', '0.'], dizzy: ['00', '00'], sleepy: ['..', '..', '00'] },
+      X: { open: ['4', '1'], wide: ['4', '4', '1'], shut: ['.', '0'], happy: ['4'], dizzy: ['4'], sleepy: ['.', '2'] },
     },
     // Glowing slits in deep sockets, angled down to the middle.
     ultren: {
@@ -472,35 +508,37 @@
     const { c, draw, line, dot, oval, star, linear } = p;
     const { lx, ly, open, wink, listen, think, concern, fine, pen, smile, dizzy } = a;
     const anime = who === 'anime', beard = who === 'adrian', rita = who === 'rita';
-    const soft = who === 'sarah';
+    const soft = who === 'sarah', cortana = who === 'cortana';
     const eye = anime ? 'M-15 0Q-13 -17 1 -17Q18 -18 17 -3Q16 16 1 16Q-13 16 -15 0Z'
-      : soft ? 'M-14 2Q-6 -13 8 -7Q15 -4 15 0Q9 10 -4 7Z'
+      : soft || cortana ? 'M-14 2Q-6 -13 8 -7Q15 -4 15 0Q9 10 -4 7Z'
       : beard ? 'M-14 2Q-3 -10 15 -3Q6 8 -14 2Z' : 'M-14 3Q-6 -11 14 -4Q9 8 -5 6Z';
     for (const side of [-1, 1]) {
       c.save(); c.translate(side * (anime ? 27 : 23), 0); c.scale(side, 1);
       const lid = open * (side === 1 ? 1 - wink : 1);
-      const lift = (think && side > 0 ? 7 : listen || a.raised ? 4 : 0) + (anime ? 8 : soft ? 3 : 0);
+      const lift = (think && side > 0 ? 7 : listen || a.raised ? 4 : 0) + (anime ? 8 : soft || cortana ? 3 : 0);
+      const inkC = cortana ? '#05142e' : ink;
       if (!pen) {
         c.save(); c.translate(0, -lift); c.rotate(concern || a.stern ? -.22 : rita ? -.07 : 0);
-        draw(beard ? 'M-15 -10L-14 -17L5 -19L19 -13L5 -14Z' : 'M-14 -12Q5 -27 19 -13Q6 -20 -12 -10Z', ink); c.restore();
+        draw(beard ? 'M-15 -10L-14 -17L5 -19L19 -13L5 -14Z' : 'M-14 -12Q5 -27 19 -13Q6 -20 -12 -10Z', inkC); c.restore();
       }
-      if (dizzy) line('M-8 -7L8 7M-8 7L8 -7', dark, 4);
-      else if (lid < .25 || smile > .88 && !a.talk) line('M-13 2Q0 -10 14 0', ink, 4.4);
-      else if (pen) { oval(lx * side * 4, 0, 9, (anime ? 15 : 10) * lid, ink); dot(-2, -3, 3, ice); }
+      if (dizzy) line('M-8 -7L8 7M-8 7L8 -7', cortana ? '#05142e' : dark, 4);
+      else if (lid < .25 || smile > .88 && !a.talk) line('M-13 2Q0 -10 14 0', inkC, 4.4);
+      else if (pen) { oval(lx * side * 4, 0, 9, (anime ? 15 : 10) * lid, inkC); dot(-2, -3, 3, cortana ? '#eef9ff' : ice); }
       else {
         c.save(); c.scale(1, lid * (listen ? 1.15 : 1) * (a.small && !anime ? 1.26 : 1));
-        draw(eye, pearl, deep, 1.6);
+        draw(eye, cortana ? '#f4fbff' : pearl, cortana ? '#294b84' : deep, 1.6);
         c.save(); c.clip(shape(eye));
-        const x = lx * side * (anime ? 4.5 : 3), y = ly * 2 - (anime ? 0 : .5), r = anime ? 13 : soft ? 8.4 : 7.3;
-        dot(x, y, r, linear(0, -r, 0, r, ink, deep, mint));
-        dot(x, y - 1, r * .72, ink);
+        const x = lx * side * (anime ? 4.5 : 3), y = ly * 2 - (anime ? 0 : .5), r = anime ? 13 : soft || cortana ? 8.4 : 7.3;
+        dot(x, y, r, cortana ? linear(0, -r, 0, r, '#06142e', '#2b5d9f', '#bfe4ff') : linear(0, -r, 0, r, ink, deep, mint));
+        dot(x, y - 1, r * .72, inkC);
+        if (cortana) { c.strokeStyle = '#f4fbff'; c.lineWidth = 1.4; c.beginPath(); c.arc(x, y - 1, r * .5, 0, 6.2832); c.stroke(); }
         if (anime) { oval(x, y + 8, 6, 3, mint); star(x + side * 4, y + 6, 4); }
         c.restore();
         if (anime) draw('M-16 1Q-13 -22 10 -18L21 -22L17 -16L23 -17L17 -8L15 1Q13 -24 -10 -10Z', ink);
-        else if (soft) draw('M-15 4Q-7 -14 9 -9L18 -10L15 -6L20 -7L15 0Q2 -14 -15 4Z', ink);
+        else if (soft || cortana) draw('M-15 4Q-7 -14 9 -9L18 -10L15 -6L20 -7L15 0Q2 -14 -15 4Z', inkC);
         else draw(beard ? 'M-15 3Q-2 -10 17 -4L14 -1Q0 -5 -15 3Z' : 'M-15 4Q-11 -10 12 -7L20 -11L16 -5L20 -6L11 0Q-1 -8 -15 4Z', ink);
-        dot(x - side * r * .36, y - r * .26, r * .27, pearl);
-        if (fine) line(anime ? 'M-9 14Q-2 19 8 15' : 'M-8 9Q2 12 11 6', strand, 1.3);
+        dot(x - side * r * .36, y - r * .26, r * .27, cortana ? '#f4fbff' : pearl);
+        if (fine) line(anime ? 'M-9 14Q-2 19 8 15' : 'M-8 9Q2 12 11 6', cortana ? '#5b95d8' : strand, 1.3);
         c.restore();
       }
       if (rita) {
@@ -523,55 +561,64 @@
   function expression(p, a, who) {
     const { c, draw, line, dot, oval, radial, linear } = p;
     const { lx, ly, smile, talk, concern, fine, pen } = a;
-    const anime = who === 'anime', beard = who === 'adrian', rita = who === 'rita';
-    c.save(); c.translate(lx * 5 + (rita ? -3 : beard ? 2 : 0), ly * 3 + (anime ? 2 : -5));
+    const anime = who === 'anime', beard = who === 'adrian', rita = who === 'rita', cortana = who === 'cortana';
+    c.save(); c.translate(cortana ? -2 : lx * 5 + (rita ? -3 : beard ? 2 : 0), cortana ? -5 : ly * 3 + (anime ? 2 : -5));
     if (!pen) {
       for (const side of [-1, 1]) {
         const x = side * 33, y = anime ? 21 : 13;
-        oval(x, y, 18, 10, radial(x, y, 17, teal + '95', teal + '00'));
+        oval(x, y, 18, 10, radial(x, y, 17, cortana ? '#79b0e688' : teal + '95', cortana ? '#79b0e600' : teal + '00'));
         if (fine && anime) for (let i = 0; i < 3; i++) { c.save(); c.translate(x - 6 + i * 5, y); line('M0 2L3 -2', strand, 1.5); c.restore(); }
       }
       if (!anime) {
-        draw(beard ? 'M-4 -4L-9 17L0 21L9 16L2 14Z' : 'M0 -1L-5 15L0 18L6 14L0 13Z', linear(-8, 12, 5, 17, strand, shade, skin));
-        line(beard ? 'M-8 17L0 21L7 18' : 'M-4 16L0 18L4 16', deep, 1.7);
-        line('M-3 13L0 12', pearl, 2.2);
+        draw(beard ? 'M-4 -4L-9 17L0 21L9 16L2 14Z' : 'M0 -1L-5 15L0 18L6 14L0 13Z', cortana ? linear(-8, 12, 5, 17, '#4a7ab8', '#79b0e6', '#bfe4ff') : linear(-8, 12, 5, 17, strand, shade, skin));
+        line(beard ? 'M-8 17L0 21L7 18' : 'M-4 16L0 18L4 16', cortana ? '#294b84' : deep, 1.7);
+        line('M-3 13L0 12', cortana ? '#eef9ff' : pearl, 2.2);
       } else dot(0, 17, 1.7, deep);
     }
     eyes(p, a, who);
     if (rita && fine) dot(28, 20, 1.9, dark);
     c.translate(lx * 1.5, anime ? 30 : beard ? 33 : 29);
     c.rotate(rita ? -.09 : beard ? .045 : 0);
-    const lift = concern ? -6 : smile * 5 + (who === 'sarah' ? 2 : 0);
+    const lift = concern ? -6 : smile * 5 + (who === 'sarah' || cortana ? 2 : 0);
     if (pen) {
-      if (talk > .1) oval(0, 0, 13, 6 + talk * 8, beard ? ice : ink);
-      else line(concern ? 'M-10 5Q0 -7 10 5' : 'M-12 0Q0 9 12 0', beard ? ice : ink, 6);
+      if (talk > .1) oval(0, 0, 13, 6 + talk * 8, beard ? ice : cortana ? '#05142e' : ink);
+      else line(concern ? 'M-10 5Q0 -7 10 5' : 'M-12 0Q0 9 12 0', beard ? ice : cortana ? '#05142e' : ink, 6);
     } else {
-      c.scale((anime ? .73 : rita ? .88 : 1) * (a.round ? .6 : 1), 1);
-      if (rita || who === 'sarah') draw('M-15 -1Q-6 -6 0 -3Q7 -6 15 -2Q2 13 -15 -1', strand);
+      c.scale((anime ? .73 : rita ? .88 : cortana ? .9 : 1) * (a.round ? .6 : 1), 1);
+      if (rita || who === 'sarah' || cortana) draw('M-15 -1Q-6 -6 0 -3Q7 -6 15 -2Q2 13 -15 -1', cortana ? '#2f5fa8' : strand);
       c.beginPath(); c.moveTo(-14, -1 - lift); c.quadraticCurveTo(0, lift + 1, 14, -1 - lift);
-      c.quadraticCurveTo(0, lift + 6 + talk * 19, -14, -1 - lift); c.fillStyle = ink; c.fill();
-      if (talk > .28 || smile > .3 || who === 'sarah' && !concern) {
+      c.quadraticCurveTo(0, lift + 6 + talk * 19, -14, -1 - lift); c.fillStyle = cortana ? '#05142e' : ink; c.fill();
+      if (talk > .28 || smile > .3 || (who === 'sarah' || cortana) && !concern) {
         c.beginPath(); c.moveTo(-11, -lift * .5); c.quadraticCurveTo(0, 1, 11, -lift * .5);
-        c.quadraticCurveTo(0, lift + 5, -11, -lift * .5); c.fillStyle = pearl; c.fill();
+        c.quadraticCurveTo(0, lift + 5, -11, -lift * .5); c.fillStyle = cortana ? '#eef9ff' : pearl; c.fill();
       }
-      if (talk > .6) oval(0, 8, 5, 2, teal);
-      if (fine && !anime && !beard) line('M-4 6L1 6', mint, 1.6);
+      if (talk > .6) oval(0, 8, 5, 2, cortana ? '#79b0e6' : teal);
+      if (fine && !anime && !beard) line('M-4 6L1 6', cortana ? '#bfe4ff' : mint, 1.6);
       if (fine && beard) line('M-6 5Q2 7 7 4', skin, 1.6);
     }
     c.restore();
   }
 
-  function portraiture(p, a, who) {
+  function portraiture(p, a, who, st) {
     const { c, draw, line, dot, oval, glow, star, linear, radial } = p;
     const { fine, small, pen, tilt, lx, ly, sway, t } = a;
-    const anime = who === 'anime', rita = who === 'rita', beard = who === 'adrian';
-    const hair = linear(-52, -65, 50, 31, deep, ocean, ink, wave, ink);
-    const sheen = linear(-63, -69, 61, -28, mint, strand, slate, teal, wave);
-    const fabric = linear(-82, 61, 78, 92, strand, ink, slate, ink, deep);
-    const face = radial(-12, -3, 72, pearl, skin, shade, strand);
+    const anime = who === 'anime', rita = who === 'rita', beard = who === 'adrian', cortana = who === 'cortana';
+    // Cortana's blue hologram palette: the same bright-top and deep-bottom gradients as the other looks, in blue.
+    const hIce = '#eef9ff', hLight = '#bfe4ff', hMid = '#79b0e6', hShade = '#4a7ab8', hDeep = '#294b84', hInk = '#05142e';
+    const hair = linear(-52, -65, 50, 31, cortana ? '#2854a0ea' : deep, cortana ? '#122a55e0' : ocean, cortana ? '#071733d2' : ink, cortana ? '#0f2a5adc' : wave, cortana ? '#071733d2' : ink);
+    const sheen = linear(-63, -69, 61, -28, cortana ? '#c9ecff' : mint, cortana ? '#7fb8f0' : strand, cortana ? '#3b70b4' : slate, cortana ? '#6ca6e4' : teal, cortana ? '#1f4480' : wave);
+    const fabric = linear(-82, 61, 78, 92, cortana ? '#2c66ab' : strand, cortana ? '#0c2041' : ink, cortana ? '#173b68' : slate, cortana ? '#08172f' : ink, cortana ? '#0b1e3d' : deep);
+    const face = radial(-12, -3, 72, cortana ? '#edf9ff' : pearl, cortana ? '#a9d8ff' : skin, cortana ? '#5e9be0' : shade, cortana ? '#2f5798' : strand);
+    const inkC = cortana ? hInk : ink, rimC = cortana ? hLight : mint;
     const rim = pen ? 6 : small ? 3.9 : 2.2;
+    // Cortana's hair is one smooth chin-length bob: a single closed shape with a side-swept fringe over her left brow
+    // and both ends tucking in toward her chin, so no inner seams show. Her bare hologram body is a translucent
+    // silhouette that fades out at the bottom.
+    const cHairFront = cortana ? 'M-26 54Q-42 50 -46 34Q-50 18 -50 0Q-50 -14 -44 -22L-42 -34Q-36 -46 -20 -50Q-6 -56 8 -55Q28 -54 42 -42Q52 -34 56 -22Q50 -8 50 6Q50 24 46 36Q42 48 26 54Q34 59 42 58Q56 54 62 46Q76 30 78 8Q82 -28 68 -58Q50 -102 -12 -93Q-54 -90 -68 -58Q-82 -28 -78 8Q-75 32 -62 46Q-56 54 -42 58Q-34 59 -26 54Z' : '';
+    const cBody = cortana ? 'M-86 94Q-82 72 -54 65Q-32 60 -21 52L21 52Q32 60 54 65Q82 72 86 94Q0 104 -86 94Z' : '';
+    const cNeck = cortana ? 'M-19 34L-23 54Q-12 62 0 63Q12 62 23 54L19 34Z' : '';
     if (pen) { c.scale(anime ? 1 : 1.12, 1.12); c.translate(0, 12); }
-    if (!anime && !beard) {
+    if (!anime && !beard && !cortana) {
       c.save(); c.transform(1, 0, .045 * sway + .09 * tilt, 1, 0, 0);
       if (rita) {
         draw('M-66 -17Q-72 -89 14 -90C85 -83 65 -33 80 13Q96 49 75 58Q64 76 90 80Q64 95 47 63L35 82L-49 58Z', hair, mint, rim);
@@ -584,8 +631,13 @@
       c.restore();
     }
     if (!pen) {
-      draw('M-89 92Q-86 71 -57 65L-24 52H24L58 65Q85 71 89 92Q0 103 -89 92Z', fabric, mint, rim);
-      draw('M-20 34L-24 59L0 86L25 59L20 34Z', linear(0, 44, 0, 81, deep, shade, skin), dark, 1.8);
+      // Cortana has no clothes: her shoulders and neck are part of the hologram, translucent blue that fades out
+      // toward the bottom edge.
+      draw(cortana ? cBody : 'M-89 92Q-86 71 -57 65L-24 52H24L58 65Q85 71 89 92Q0 103 -89 92Z',
+        cortana ? linear(0, 54, 0, 104, '#edf9ffe8', '#a9d8ffd8', '#5e9be0bc', '#2f57984a') : fabric, cortana ? null : rimC, rim);
+      draw(cortana ? cNeck : 'M-20 34L-24 59L0 86L25 59L20 34Z',
+        cortana ? linear(0, 34, 0, 64, '#edf9ffe8', '#a9d8ffd4', '#6ea6e4b8') : linear(0, 44, 0, 81, deep, shade, skin), cortana ? null : dark, 1.8);
+      if (cortana) line('M-84 88Q-79 73 -54 65Q-33 60 -21 52M84 88Q79 73 54 65Q33 60 21 52M-19 38Q-20 46 -22 52M19 38Q20 46 22 52', '#d6efffcf', 2.2);
       if (anime) {
         draw('M-28 52L0 74L27 52L52 62L17 96H-18L-53 62Z', ice, deep);
         draw('M-31 65L0 76L32 65L21 91L0 82L-23 91Z', sheen, mint, 2.6);
@@ -594,6 +646,12 @@
         draw('M-25 47L0 80L24 47L42 64L13 96H-13L-42 64Z', ice, deep);
         draw('M-34 49L-6 96H-38L-57 80L-47 74L-58 69ZM35 49L7 96H36L56 80L46 74L57 69Z', ocean, teal, 2);
         line('M-34 51L-8 96M35 51L9 96M-39 77L-31 85M-39 85L-31 77', mint, 2.6);
+      } else if (cortana) {
+        // Soft light seams along her collarbones and a small cluster of data nodes instead of clothing.
+        line('M-46 64Q-26 65 -8 58M46 64Q26 65 8 58', '#eaf7ff8a', 1.8);
+        line('M-72 82Q-58 87 -42 87M72 82Q58 87 42 87', hMid + '70', 1.5);
+        if (fine) for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) dot(-42 + i * 6, 79 + j * 6, 1.6, hIce + 'b0');
+        glow(-36, 81, 12, hLight, .22);
       } else if (beard) {
         draw('M-70 78L-55 43L-30 36L-6 93L-41 83L-62 93ZM70 78L55 43L30 36L6 93L41 83L62 93Z', fabric, teal, rim);
         line('M-51 55L-20 90M51 55L20 90', steel, 3);
@@ -602,8 +660,21 @@
         draw('M-47 60Q-4 87 46 60L32 83L3 94L-43 82Z', linear(0, 60, 0, 92, teal, slate), glass, 2);
         line('M-41 67Q-3 89 40 67M-40 74Q-12 90 26 83', deep, 3);
       }
+      // Cortana: faint hologram scanlines on her body and neck, and a slow bright sweep.
+      if (cortana) {
+        const bodyD = cBody + cNeck;
+        c.save(); c.clip(shape(bodyD));
+        c.fillStyle = '#06142e3a';
+        for (let y = 34; y < 104; y += 5.5) c.fillRect(-92, y, 184, 1.15);
+        const sw = 46 + ((t * 17) % 58);
+        c.fillStyle = hLight + '22'; c.fillRect(-92, sw, 184, 7.5);
+        c.fillStyle = hIce + '2a'; c.fillRect(-92, sw, 184, 1.8);
+        c.restore();
+      }
     }
-    c.translate(lx * 2, ly * 2 + (pen ? 0 : -6)); c.rotate(tilt + (rita ? -.055 : beard ? .035 : 0));
+    // Cortana holds her head straight: no tilt, no sway and no look offset.
+    c.translate(cortana ? 0 : lx * 2, cortana ? (pen ? 0 : -6) : ly * 2 + (pen ? 0 : -6));
+    c.rotate(cortana ? 0 : tilt + (rita ? -.055 : beard ? .035 : 0));
     if (anime) {
       for (const side of [-1, 1]) {
         c.save(); c.scale(side, 1); c.translate(60, -44); c.rotate(.085 * Math.sin(t * 2.4 + side) + .06 * side * lx);
@@ -614,17 +685,17 @@
       }
     }
     for (const s of [-1, 1]) {
-      c.save(); c.scale(s, 1); oval(53, 5, 10, 17, shade, .29); line('M53 11Q64 -7 54 -4', deep, 2); c.restore();
+      c.save(); c.scale(s, 1); oval(53, 5, 10, 17, cortana ? hShade : shade, .29); line('M53 11Q64 -7 54 -4', cortana ? hDeep : deep, 2); c.restore();
     }
     const jaw = beard ? 'M-53 -40Q0 -88 53 -40L51 15L41 46L13 65H-13L-41 46L-51 15Z'
       : anime ? 'M-57 -23Q-56 -79 5 -76Q59 -67 57 -23L52 18Q46 40 0 60Q-47 42 -52 18Z'
-      : rita ? 'M-49 -39Q-28 -75 48 -42L46 17Q44 34 5 55Q0 57 -6 54Q-43 31 -46 14Z'
+      : rita || cortana ? 'M-49 -39Q-28 -75 48 -42L46 17Q44 34 5 55Q0 57 -6 54Q-43 31 -46 14Z'
       : 'M-53 -37Q-35 -80 31 -62Q62 -47 49 17Q46 39 8 56Q-6 62 -30 44Q-53 31 -53 3Z';
-    draw(jaw, face, ink, 3);
+    draw(jaw, face, inkC, 3);
     c.save(); c.clip(shape(jaw));
-    draw('M-56 -10Q-34 -60 3 -57Q40 -62 60 -7L66 -61L-49 -69Z', deep + 'a0');
-    draw('M34 -52C41 -12 52 18 28 40L3 57L61 39L57 -42Z', deep + '7c');
-    line('M-46 -11Q-54 23 -22 43', ice + 'b0', 3); c.restore();
+    draw('M-56 -10Q-34 -60 3 -57Q40 -62 60 -7L66 -61L-49 -69Z', cortana ? '#12305aa0' : deep + 'a0');
+    draw('M34 -52C41 -12 52 18 28 40L3 57L61 39L57 -42Z', cortana ? '#12305a7c' : deep + '7c');
+    line('M-46 -11Q-54 23 -22 43', cortana ? hIce + 'b0' : ice + 'b0', 3); c.restore();
     if (beard) {
       draw('M-52 -9Q-36 31 -18 20Q-4 14 21 20Q42 24 52 -10L49 34Q42 61 16 68H-12Q-51 56 -51 28Z', linear(-41, 18, 36, 53, strand, ocean, ink, wave), dark, 2.4);
       draw('M-20 27Q-12 21 0 25Q9 22 21 26L14 35Q0 41 -13 35Z', shade);
@@ -657,6 +728,16 @@
       if (fine) line('M-55 -25Q-65 -58 -40 -63M-31 -71Q2 -99 41 -69M15 -58Q36 -56 47 -39M58 7Q42 34 51 45', teal, 1.6);
       c.save(); c.translate(-54, 20); c.rotate(sway * .16); line('M0 0V14', glass, 2.3);
       draw('M0 8L6 17L0 29L-6 17Z', glass, dark, 1.7); star(0, 16, 6); dot(0, 0, 4, pearl); c.restore();
+    } else if (cortana) {
+      // One smooth bob shape: side-swept fringe over her left brow, both ends tucking in toward her chin.
+      draw(cHairFront, hair, rimC, rim);
+      draw('M-48 -60Q-36 -84 -4 -90Q-22 -84 -34 -72Q-44 -60 -48 -44Z', sheen);
+      draw('M-18 -82Q14 -86 40 -74Q52 -66 58 -54Q46 -66 28 -72Q6 -78 -16 -76Z', sheen);
+      draw('M-62 -36Q-68 -12 -64 10Q-62 28 -52 42Q-58 28 -57 10Q-56 -10 -52 -32Z', sheen);
+      draw('M62 -36Q68 -12 64 10Q62 28 52 42Q58 28 57 10Q56 -10 52 -32Z', sheen);
+      line('M-34 -62Q-6 -72 22 -60', hShade, 1.6);
+      line('M38 -56Q52 -46 58 -28M-62 -8Q-64 16 -54 36M62 -8Q64 16 54 36', hMid, 2.2);
+      if (fine) line('M-24 -80Q4 -84 32 -66M-52 14Q-52 30 -44 42M52 14Q52 30 44 42', hShade, 1.6);
     } else {
       draw('M-57 9Q-73 -40 -52 -66C-37 -88 -9 -93 16 -82Q52 -91 65 -54C81 -12 48 26 78 48Q54 47 48 27C37 1 59 -22 22 -52Q-8 -13 -45 -20L-52 14Z', hair, mint, rim);
       draw('M-57 -12C-69 -57 -30 -91 9 -77Q-13 -74 -33 -53Q-7 -73 17 -69Q-9 -28 -46 -30L-30 -37Q-55 -35 -57 -12M25 -74Q64 -83 63 -31Q54 -59 25 -74', sheen);
@@ -668,7 +749,85 @@
     expression(p, a, who);
     if (fine) {
       const glint = Math.max(0, Math.cos(t * 1.74)) ** 10;
-      glow(-34 + 10 * sway, -61, 22, teal, .12 + .35 * glint);
+      glow(-34 + 10 * sway, -61, 22, cortana ? hMid : teal, .12 + .35 * glint);
+    }
+    // Cortana's flair, independent of her voice: she is a hologram. Faint scanlines and a slow sweep pass over
+    // her and small square data pixels drift up around her; while she listens they flow into her. While she thinks,
+    // columns of blocky hologram code float up around her and dissolve, like the data streams around Cortana in
+    // Halo. An upset or dizzy Cortana breaks into flickering slices.
+    if (cortana && !pen) {
+      const s2 = st ?? {}, act = s2.act ?? null, actA = s2.actA ?? 0, reduced = !!s2.reduced;
+      const clock = reduced ? 0 : t;
+      const clipD = jaw + cHairFront;
+      c.save(); c.clip(shape(clipD));
+      const scan = ((clock * 5) % 5.5 + 5.5) % 5.5;
+      c.fillStyle = '#06142e3d';
+      for (let y = -98 + scan; y < 62; y += 5.5) c.fillRect(-96, y, 192, 1.15);
+      const sweepY = -98 + ((clock * 26) % 162 + 162) % 162;
+      c.fillStyle = hLight + '22'; c.fillRect(-96, sweepY, 192, 7.5);
+      c.fillStyle = hIce + '30'; c.fillRect(-96, sweepY, 192, 1.8);
+      if (!reduced && ((act === 'upset' && actA % .55 < .18) || a.dizzy)) {
+        for (let i = 0; i < 2; i++) {
+          const gy = -44 + i * 34 + 10 * Math.sin(clock * 5 + i);
+          c.fillStyle = (i ? hIce : hLight) + '99'; c.fillRect(-60 + 5 * Math.sin(clock * 39 + i), gy, 120, 2.2);
+          c.fillStyle = '#06142e77'; c.fillRect(-60, gy + 2.4, 120, 1.6);
+        }
+        glow(0, -10, 78, hMid, .12 + .08 * Math.abs(Math.sin(clock * 43)));
+      }
+      c.restore();
+      // Thinking: her state indicator, so it runs even when the OS asks for reduced motion (which freezes the rest of
+      // her ambient shimmer below) — otherwise nothing on screen shows she is thinking on a PC with animations off.
+      if (a.think) {
+        // Columns of blocky hologram code float up around her and dissolve near the top. The glyph size grows as her
+        // body gets smaller on screen, so the code stays readable at the app's own body size.
+        const mclock = s2.t ?? t;
+        const glyphs = ['111101101101111', '010110010010111', '111001111100111', '111001111001111', '101101111001001', '010101010101010', '100100100100111', '110001010100011', '111101111101111', '011010100101010'];
+        const cs = Math.min(5.6, Math.max(1.8, 170 / (a.rad || 100))), wide = cs <= 2.05;
+        // Left columns start a glyph width further out, so each left column mirrors the right one instead of starting
+        // at the same x and reaching inward toward her hair.
+        const cols = wide ? [-(94.2 + 3 * cs), -(86.5 + 3 * cs), 86.5, 94.2] : [-(88 + 3 * cs), 88];
+        // At app size the streams are single, long and packed tighter, with brighter tail glyphs, so each side stays
+        // filled with readable code instead of a few glyphs at a time.
+        const pitch = cs * (wide ? 6.9 : 5.9), N = wide ? 10 : 16, travel = 174 + (N - 1) * pitch;
+        for (let ci = 0; ci < cols.length; ci++) {
+          const colX = cols[ci], side = colX < 0 ? -1 : 1;
+          const speed = (wide ? 22 : 26) + ci * 5 + (side > 0 ? 4 : 0);
+          // Each stream travels far enough that its tail fades out at the top before it loops back in at the bottom.
+          const head = 70 - (((mclock * speed + ci * 47) % travel) + travel) % travel;
+          for (let k = 0; k < N; k++) {
+            const gy = head + k * pitch;
+            if (gy < -96 || gy > 66) continue;
+            // Fade in at the bottom, then each glyph fades out on its own as it rises through the top.
+            const edge = Math.min(1, Math.max(0, (gy + 96) / 42), Math.max(0, (66 - gy) / 16));
+            const al = edge * (1 - k / (wide ? N + 1.5 : N + 3)) * (k === 0 ? 1 : .85);
+            if (al < .05) continue;
+            const g = glyphs[((Math.floor(mclock * 4 + k * 1.7 + ci * 3.1) % glyphs.length) + glyphs.length) % glyphs.length];
+            c.fillStyle = (k === 0 ? hIce : k < (wide ? 3 : 4) ? hLight : hMid) + (al > .5 ? 'ff' : al > .24 ? 'd0' : '98');
+            for (let b = 0; b < 15; b++) if (g[b] === '1') {
+              c.fillRect(colX + (b % 3) * cs, gy + ((b / 3) | 0) * cs, cs * .8, cs * .8);
+            }
+          }
+        }
+      } else if (!reduced) {
+        const n = fine ? 10 : 3;
+        for (let i = 0; i < n; i++) {
+          const side = i % 2 ? -1 : 1, sz = 1.9 + (i % 3) * .7;
+          let px, py, al;
+          if (a.listen) {
+            const ph = ((clock * .5 + i * .19) % 1 + 1) % 1;
+            px = side * (88 - ph * 32); py = 34 - ph * 92; al = Math.sin(ph * Math.PI) * .72;
+          } else {
+            const ph = ((clock * .3 + i * .15) % 1 + 1) % 1;
+            px = side * (58 + ((i * 17) % 28)) + 2.5 * Math.sin(clock + i);
+            py = 48 - ph * 92 + 4 * Math.sin(clock * 1.7 + i);
+            al = .34 * (1 - ph * .8);
+          }
+          if (al > .04) {
+            c.fillStyle = (i % 3 === 0 ? hIce : i % 3 === 1 ? hLight : hMid) + (al > .5 ? 'cc' : '77');
+            c.fillRect(px - sz / 2, py - sz / 2, sz, sz);
+          }
+        }
+      }
     }
   }
 
@@ -677,7 +836,7 @@
     const listen = st.mode === 'listen', think = st.mode === 'think', sway = Math.sin(t * 1.88);
     const wink = !st.reduced && st.act === 'wave' ? Math.max(0, 1 - Math.abs(st.actA - .4) * 5) : 0;
     const a = {
-      t, lx, ly, listen, think, sway, wink, pen, small, fine: !small, edge: pen ? 8 : small ? 4 : 2.4,
+      t, lx, ly, listen, think, sway, wink, pen, small, fine: !small, rad: radius, edge: pen ? 8 : small ? 4 : 2.4,
       tilt: (listen ? -.09 : think ? .075 : 0) + .046 * lx + .025 * sway - .095 * wink,
       open: st.open * (1 + st.wide * .2) * (1 - .62 * st.sleepy), dizzy: st.dizzy > .4,
       concern: st.mouth === 'frown' || st.brow === 'angry', raised: st.brow === 'raised', stern: st.brow === 'determined',
@@ -698,7 +857,7 @@
       p.draw('M-56 -31C-56 -94 56 -94 56 -31L53 13Q43 46 0 56Q-43 46 -53 13Z', skin, dark, a.edge);
       p.draw('M-58 -3L-68 -37L-56 -64L-66 -73L-31 -77L-17 -92L7 -84L31 -93L38 -80L68 -66L57 -51L63 -17L43 -32L36 -19L17 -40L4 -21L-4 -38L-27 -18L-30 -34Z', wave, mint, a.edge);
       p.line('M-37 -57Q-12 -76 25 -67', strand, 7); expression(p, a, who);
-    } else portraiture(p, a, who);
+    } else portraiture(p, a, who, st);
     c.restore();
   }
 
@@ -811,6 +970,15 @@
           if (size === 'L') stamp(G, ['.4.', '444', '.4.'], sx - 1, sy - 1); else set(G, sx, sy, 4);
         }
       }
+      // Cortana's hologram: data bits drift up beside her.
+      if (who === 'cortana' && size !== 'X') {
+        const x0 = x - a.cx, rows = a.rows.length;
+        for (let i = 0; i < 2; i++) {
+          const gy = y + (size === 'L' ? 5 : 3) + (Math.floor(t * (size === 'L' ? 6 : 8) + i * 5) % (rows - 9));
+          const gx = i ? x0 + a.w : x0 - 1;
+          if (get(G, gx, gy) < 0) set(G, gx, gy, i ? 3 : 4);
+        }
+      }
       // Asleep: a small z rising beside the head.
       if (st.sleepy > 0.5 && size !== 'X') {
         const zx = x + (size === 'L' ? 12 : 7), zy = y + (size === 'L' ? 2 : 0) - (Math.floor(t * 1.5) % 2);
@@ -820,5 +988,5 @@
   });
 
   R.classic = person('classic');
-  R.people = { anime: person('anime'), sarah: person('sarah'), adrian: person('adrian'), rita: person('rita'), ultren: person('ultren'), glayos: person('glayos'), ken: person('ken') };
+  R.people = { anime: person('anime'), sarah: person('sarah'), adrian: person('adrian'), rita: person('rita'), ultren: person('ultren'), glayos: person('glayos'), cortana: person('cortana'), ken: person('ken') };
 })();
