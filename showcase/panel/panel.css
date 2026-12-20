@@ -2,16 +2,16 @@
 :root {
   --gut: 22px; --step: 12px; --group: 24px;
   --t-head: 1rem; --t-body: .875rem; --t-small: .8125rem;
-  --bg: oklch(20% .022 194); --rail: oklch(18% .019 195);
-  --panel: oklch(27% .027 192); --hover: oklch(32% .032 192);
-  --line: oklch(32% .023 194); --ink-3: oklch(75% .028 186);
-  --line-hi: oklch(63% .059 183); --selected: oklch(30% .047 183);
-  --maker-light: rgba(120, 255, 226, 0.10);
-  --mark: #1e3f3d;
-  --removed: #12302e;
-  --fresh: #0a2a28;
+  --bg: oklch(20% .022 250); --rail: oklch(18% .019 250);
+  --panel: oklch(27% .027 250); --hover: oklch(32% .032 250);
+  --line: oklch(32% .023 250); --ink-3: oklch(75% .028 230);
+  --line-hi: oklch(63% .059 230); --selected: oklch(30% .047 250);
+  --maker-light: rgba(120, 210, 255, 0.10);
+  --mark: #1e343f;
+  --removed: #122a3f;
+  --fresh: #0a1f2a;
   --confirm-blink: #ff8a78;
-  --thumb-light: rgba(120, 255, 226, 0.6);
+  --thumb-light: rgba(120, 210, 255, 0.6);
   --clear: transparent; --radius: 8px;
   /* Motion: the CRT switch-on when it opens, and the switch-off when it closes (main.rs waits --shut). */
   --open: 240ms; --shut: 150ms;
@@ -346,7 +346,7 @@ body .px::before { clip-path: none; border-radius: calc(var(--radius) - 1px); co
 .body select {
   appearance: none; min-width: 0; flex: 1; border: 0; color: var(--ink); padding-inline-end: 30px;
   font-family: var(--mono); font-weight: 500; font-stretch: 87.5%; cursor: pointer;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h2v2H0zM2 2h2v2H2zM4 4h2v2H4zM6 2h2v2H6zM8 0h2v2H8z' fill='%23b4d8d1'/%3E%3C/svg%3E") no-repeat right 12px center;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h2v2H0zM2 2h2v2H2zM4 4h2v2H4zM6 2h2v2H6zM8 0h2v2H8z' fill='%23b4ccd8'/%3E%3C/svg%3E") no-repeat right 12px center;
 }
 .body select option { background: var(--panel); color: var(--ink); }
 .body select:focus-visible { outline: none; }
@@ -419,7 +419,7 @@ body .px::before { clip-path: none; border-radius: calc(var(--radius) - 1px); co
 
 /* Tooltip: a small LED-framed card against its control, dissolving in like the rows. */
 .tip {
-  position: fixed; z-index: 20; width: max-content; padding: 6px 10px; --bc: var(--line-hi); --fill: #08201f;
+  position: fixed; z-index: 20; width: max-content; padding: 6px 10px; --bc: var(--line-hi); --fill: #081820;
   font-size: var(--t-small); line-height: 1.45; color: var(--ink);
 }
 .tip[hidden] { display: none; }

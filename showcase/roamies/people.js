@@ -278,9 +278,9 @@
   };
 
   // Canvas portraits use a 200-unit square. Only fixed geometry belongs in the path cache.
-  const mint = '#78ffe2', teal = '#28c4b8', ice = '#e6fffa', dark = '#061618', deep = '#0e5c60';
-  const ink = '#020b12', wave = '#103d40', strand = '#217477', skin = '#b4f9e3', shade = '#63cabb';
-  const pearl = '#f6fffc', steel = '#408b91', slate = '#153741', ocean = '#0a2231', glass = '#97e9df';
+  const mint = '#78d2ff', teal = '#2ab6f0', ice = '#e6f7ff', dark = '#07182a', deep = '#0e4560';
+  const ink = '#020b12', wave = '#103040', strand = '#215a77', skin = '#b4e2f9', shade = '#63a8ca';
+  const pearl = '#f6fcff', steel = '#407691', slate = '#153241', ocean = '#0a2231', glass = '#97cee9';
   const paths = new Map(), tau = Math.PI * 2;
   function shape(d) {
     if (!paths.has(d)) paths.set(d, new Path2D(d));

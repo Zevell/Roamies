@@ -40,7 +40,7 @@
   const css = `
 .nc { --ink: var(--roam-ink); --ink-2: var(--roam-muted); --ink-3: var(--roam-muted); --accent: var(--roam-mint);
   --w: 180px; --h: 32px; --r: 0px; --f: ${FILLET}px;
-  --y: 0px; --gl: .4; --gr: .4; --glow-a: #6fd6ff; --glow-b: #2a6bff;
+  --y: 0px; --gl: .4; --gr: .4; --glow-a: #6fcfff; --glow-b: #2a6bff;
   position: fixed; top: var(--y); left: 50%; z-index: 9; box-sizing: border-box; width: var(--w); height: var(--h);
   transform-origin: 50% 0;
   /* Centred by its left edge (the host sets it from var(--w)), never a percentage translate: WebKit freezes those at
@@ -123,13 +123,13 @@
 .nc-glow.r { right: calc(var(--row) * -1.5); --k: var(--gr); }
 .nc:not(.drop) .nc-glow.l { left: calc(var(--f) - var(--row) * 1.5); }
 .nc:not(.drop) .nc-glow.r { right: calc(var(--f) - var(--row) * 1.5); }
-/* Each state has its colour: listening cyan, thinking indigo, responding blue, waiting for an OK a calm teal,
+/* Each state has its colour: listening cyan, thinking indigo, responding blue, waiting for an OK a calm blue,
    trouble coral (the panel's and the cursor's error colour). The colours ease from one to the next (registered properties, see @property below). */
-.nc[data-mode="listen"] { --glow-a: #7ff3ff; --glow-b: #1fa8ff; }
+.nc[data-mode="listen"] { --glow-a: #7fd4ff; --glow-b: #1fa8ff; }
 .nc[data-mode="think"], .nc[data-mode="tool"] { --glow-a: #a9b6ff; --glow-b: #5a4dff; }
-.nc[data-mode="ask"] { --glow-a: #8ff5e0; --glow-b: #1fb5a0; }
+.nc[data-mode="ask"] { --glow-a: #8fd3f5; --glow-b: #1f83b5; }
 .nc[data-mode="error"] { --glow-a: #ffb4a8; --glow-b: #ff6a5a; }
-@property --glow-a { syntax: '<color>'; inherits: true; initial-value: #6fd6ff; }
+@property --glow-a { syntax: '<color>'; inherits: true; initial-value: #6fcfff; }
 @property --glow-b { syntax: '<color>'; inherits: true; initial-value: #2a6bff; }
 .nc-mark { flex: none; color: #fff; font: 800 15px/1 "Doto", "Martian Mono", "Roamies Arabic", ui-monospace, monospace;
   letter-spacing: .02em; text-shadow: 0 0 10px rgba(0, 30, 90, .55); white-space: nowrap; }
@@ -186,11 +186,11 @@
    system draws it over the content (macOS's default) or beside it; the words keep the same width either way. */
 .nc-text { --sb: 12px; margin: 0 calc(-1 * var(--sb)) 0 0; padding-right: var(--sb); box-sizing: border-box; scrollbar-gutter: stable;
   max-height: ${MAX_BODY}px; overflow: hidden auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink);
-  scrollbar-width: thin; scrollbar-color: rgba(120,255,226,.35) transparent;
+  scrollbar-width: thin; scrollbar-color: rgba(120,210,255,.35) transparent;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%); }
 /* Long replies scroll (wheel or trackpad); the edges fade only where there's more to see. */
 .nc-text::-webkit-scrollbar { width: 6px; }
-.nc-text::-webkit-scrollbar-thumb { background: rgba(120,255,226,.35); border-radius: 3px; }
+.nc-text::-webkit-scrollbar-thumb { background: rgba(120,210,255,.35); border-radius: 3px; }
 .nc-text::-webkit-scrollbar-track { background: transparent; }
 .nc-text.top { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent 100%); }
 .nc-text.end { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px); }
@@ -204,30 +204,30 @@
   padding: 4px 14px; cursor: pointer; border: 1px solid var(--roam-edge); background: transparent; color: var(--ink);
   transition: background-color .15s ease, border-color .15s ease; }
 .nc-choices button.k { padding: 5px 8px 5px 14px; }
-.nc-choices button:hover { background: rgba(220, 255, 246, .08); }
+.nc-choices button:hover { background: rgba(220, 243, 255, .08); }
 .nc-choices button:first-child { background: var(--accent); border-color: var(--accent); color: #000; }
-.nc-choices button:first-child:hover { background: #a8ffed; border-color: #a8ffed; }
+.nc-choices button:first-child:hover { background: #a8e2ff; border-color: #a8e2ff; }
 .nc-choices button:focus-visible, .nc-choices button.sel { outline: 2px solid var(--ink); outline-offset: 2px; }
 .nc-choices button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 /* The key that answers it, inside its button. */
 .nc-choices kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: 5px; font: 600 10px/1 "Martian Mono", ui-monospace, monospace;
-  border: 1px solid rgba(220, 255, 246, .28); color: rgba(220, 255, 246, .7); }
-.nc-choices button:first-child kbd { border-color: rgba(3, 39, 34, .35); color: rgba(3, 39, 34, .75); }
+  border: 1px solid rgba(220, 243, 255, .28); color: rgba(220, 243, 255, .7); }
+.nc-choices button:first-child kbd { border-color: rgba(4,28,44, .35); color: rgba(4,28,44, .75); }
 /* Was this right? under a reply that did something: a footer of its own, quiet buttons (not Allow's accent), and the
    thanks takes their place at the same height so the card doesn't jump. */
 .nc-rate { display: flex; align-items: center; gap: 6px; margin-top: 10px; padding-top: 12px; min-height: 24px;
-  border-top: 1px solid rgba(220, 255, 246, .1); font-size: 12px; line-height: 1.3; color: var(--ink-2); }
+  border-top: 1px solid rgba(220, 243, 255, .1); font-size: 12px; line-height: 1.3; color: var(--ink-2); }
 .nc-q { margin-inline-end: auto; }
 .nc-rate button { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 5px 10px; border: 0; border-radius: var(--roam-radius);
-  font: inherit; letter-spacing: inherit; line-height: 1.3; background: transparent; color: rgba(220, 255, 246, .82); cursor: pointer;
+  font: inherit; letter-spacing: inherit; line-height: 1.3; background: transparent; color: rgba(220, 243, 255, .82); cursor: pointer;
   transition: background-color .15s ease, color .15s ease; }
-.nc-rate button:hover { background: rgba(220, 255, 246, .1); color: var(--ink); }
+.nc-rate button:hover { background: rgba(220, 243, 255, .1); color: var(--ink); }
 .nc-rate button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .nc-rate button::before, .nc-thanks::before { content: ""; flex: none; width: 14px; height: 14px; background: currentColor;
   -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat; }
 .nc-rate .up { --ico: url("data:image/svg+xml,${ICON(UP)}"); }
 .nc-rate .down { --ico: url("data:image/svg+xml,${ICON(DOWN)}"); }
-.nc-thanks { display: inline-flex; align-items: center; gap: 8px; padding: 5px 0; color: rgba(220, 255, 246, .82);
+.nc-thanks { display: inline-flex; align-items: center; gap: 8px; padding: 5px 0; color: rgba(220, 243, 255, .82);
   --ico: url("data:image/svg+xml,${ICON(CHECK)}"); animation: nc-thanks .28s cubic-bezier(.2, .8, .2, 1); }
 .nc-thanks::before { background: var(--accent); }
 @keyframes nc-thanks { from { opacity: 0; transform: translateY(3px); } }
@@ -543,7 +543,7 @@
     // An echo underneath, flipped and dim, then the glow, then a bright core.
     path(-0.55); wctx.strokeStyle = 'rgba(70, 140, 255, .35)'; wctx.lineWidth = 1.2; wctx.shadowBlur = 0; wctx.stroke();
     path(1); wctx.strokeStyle = 'rgba(80, 170, 255, .55)'; wctx.lineWidth = 3.2; wctx.shadowColor = '#3d8bff'; wctx.shadowBlur = 8; wctx.stroke();
-    wctx.strokeStyle = '#e9fbff'; wctx.lineWidth = 1.3; wctx.shadowBlur = 0; wctx.stroke();
+    wctx.strokeStyle = '#e9f8ff'; wctx.lineWidth = 1.3; wctx.shadowBlur = 0; wctx.stroke();
   };
 
   // A reply can finish generating before its first audio chunk, or between two chunks.

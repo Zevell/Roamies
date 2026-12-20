@@ -3,9 +3,9 @@
   const R = window.Roamie;
   if (!R || typeof document === 'undefined') return;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const ACC = '#78ffe2', HOT = '#e6fffa', MID = '#28c4b8', DEEP = '#0e5c60', EDGE = 'rgba(3,39,34,0.6)';
-  const GLASS = 'rgba(6,22,24,0.94)', TEXT = '#dcfff6', DIM = '#8ab8b0', CORAL = '#ff8a7a', NOTE = '#e9a196';
-  const BORDER = '#478e84', PANEL = '#061618', INKDARK = '#032722', RADIUS = 12;
+  const ACC = '#78d2ff', HOT = '#e6f7ff', MID = '#2ab6f0', DEEP = '#0e4560', EDGE = 'rgba(4,28,44,0.6)';
+  const GLASS = 'rgba(7,20,36,0.94)', TEXT = '#dcf3ff', DIM = '#8aa9b8', CORAL = '#ff8a7a', NOTE = '#e9a196';
+  const BORDER = '#47768e', PANEL = '#07182a', INKDARK = '#042430', RADIUS = 12;
   const DATA = [ACC, '#7cc8ff', '#ffcf5c', '#b9a4ff', CORAL, '#b6f36b'];
   const motion = (seconds) => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : seconds;
   const MONO = '"Martian Mono", "Roamies Arabic", ui-monospace, monospace';
@@ -97,7 +97,7 @@
     c.restore();
   }
 
-  const CHIP_F = `700 11px ${MONO}`, INK_DARK = '#032722';
+  const CHIP_F = `700 11px ${MONO}`, INK_DARK = '#042430';
   const mix = (a, b, k) => `rgb(${hex(a).map((v, i) => Math.round(v + (hex(b)[i] - v) * k)).join(',')})`;
   const chipW = (label) => Math.round(textW(label, CHIP_F) + 22);
   function chipFace(c, x, y, w, h, o = {}) {

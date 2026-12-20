@@ -8,7 +8,7 @@
 (() => {
   const R = window.Roamie;
   const css = `
-.rp { --bg: #051214; --panel: #071a1c; --ink: var(--roam-ink); --ink-2: #b4d8d1; --ink-3: var(--roam-muted); --accent: var(--roam-mint);
+.rp { --bg: #061322; --panel: #081c2e; --ink: var(--roam-ink); --ink-2: #b4ccd8; --ink-3: var(--roam-muted); --accent: var(--roam-mint);
   --line-hi: var(--roam-edge); --s: 2px; --ease: cubic-bezier(.2, .8, .2, 1);
   border: 1px solid var(--roam-edge); border-radius: var(--roam-radius); box-shadow: 0 5px 16px rgba(0,0,0,.24);
   position: fixed; z-index: 5; width: 380px; max-width: calc(100vw - 16px); display: flex; flex-direction: column;
@@ -19,7 +19,7 @@
   transition: opacity .16s var(--ease), transform .16s var(--ease); pointer-events: auto; cursor: default; }
 .rp.on { opacity: 1; transform: none; }
 .rp-in { background: transparent; color: var(--ink); border-radius: calc(var(--roam-radius) - 1px); display: flex; flex-direction: column; min-height: 0; flex: 1; }
-.rp-head { display: flex; align-items: center; gap: 8px; padding: 9px 8px 8px 14px; border-bottom: 1px solid #12302e; cursor: grab; touch-action: none; user-select: none; }
+.rp-head { display: flex; align-items: center; gap: 8px; padding: 9px 8px 8px 14px; border-bottom: 1px solid #122a3f; cursor: grab; touch-action: none; user-select: none; }
 .rp.drag .rp-head { cursor: grabbing; }
 .rp.drag { transition: none; }
 .rp-dot { width: 6px; height: 6px; background: var(--accent); box-shadow: 0 0 6px var(--accent); flex: none; }
@@ -27,7 +27,7 @@
 .rp-status { flex: 1; font-size: 11px; line-height: 1.3; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rp-x { all: unset; border-radius: var(--roam-radius); width: 26px; height: 26px; display: grid; place-items: center; color: var(--ink-3); cursor: pointer; flex: none; }
-.rp-x:hover { color: var(--ink); background: #0d2a2a; }
+.rp-x:hover { color: var(--ink); background: #0e2433; }
 .rp-x:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .rp-body { overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; min-width: 0; padding: 12px 16px 14px; min-height: 0; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-hi) transparent; }
 .rp-body > :first-child { margin-top: 0; }
@@ -48,20 +48,20 @@
 .rp-body :dir(rtl) { font-family: "Roamies Arabic RTL", var(--roam-mono); }
 .rp-body pre, .rp-body code, .rp-body :dir(rtl) pre, .rp-body :dir(rtl) code { font-family: var(--roam-mono); }
 .rp-body a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; cursor: pointer; }
-.rp-body a:hover { color: #a8ffed; }
+.rp-body a:hover { color: #a8e2ff; }
 .rp-body a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .rp-body li > ul, .rp-body li > ol { margin: 6px 0 0; }
 .rp-body blockquote { margin: 0 0 8px; padding: 2px 0 2px 12px; border-left: 2px solid var(--line-hi); color: var(--ink-2); }
 .rp-body blockquote p { margin: 0 0 4px; }
-.rp-body pre { margin: 0 0 10px; padding: 9px 11px; background: #030c0d; border: 1px solid #12302e; overflow-x: auto;
+.rp-body pre { margin: 0 0 10px; padding: 9px 11px; background: #030a0d; border: 1px solid #122a3f; overflow-x: auto;
   font: 400 11.5px/1.55 "Martian Mono", "Roamies Arabic", ui-monospace, monospace; color: var(--ink-2); white-space: pre; }
 .rp-body pre code { color: inherit; }
-.rp-body hr { border: 0; border-top: 1px solid #12302e; margin: 10px 0; }
+.rp-body hr { border: 0; border-top: 1px solid #122a3f; margin: 10px 0; }
 .rp-table { overflow-x: auto; margin: 0 0 10px; }
 .rp-body table { border-collapse: collapse; font-size: 11.5px; line-height: 1.45; min-width: 100%; }
-.rp-body th, .rp-body td { text-align: left; padding: 5px 9px; border-bottom: 1px solid #12302e; vertical-align: top; color: var(--ink-2); }
+.rp-body th, .rp-body td { text-align: left; padding: 5px 9px; border-bottom: 1px solid #122a3f; vertical-align: top; color: var(--ink-2); }
 .rp-body th { color: var(--ink); font-weight: 600; border-bottom-color: var(--line-hi); }
-.rp-src { margin: 10px 0 0; padding-top: 9px; border-top: 1px solid #12302e; font-size: 11px; line-height: 1.5; color: var(--ink-3); }
+.rp-src { margin: 10px 0 0; padding-top: 9px; border-top: 1px solid #122a3f; font-size: 11px; line-height: 1.5; color: var(--ink-3); }
 .rp-caret { display: inline-block; width: 7px; height: 1.05em; vertical-align: -0.15em; background: var(--accent); margin-left: 2px; animation: rp-blink .9s steps(2, jump-none) infinite; }
 @keyframes rp-blink { 50% { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { .rp { transform: none; transition: opacity .1s linear; } .rp.busy .rp-dot, .rp-caret { animation: none; } }

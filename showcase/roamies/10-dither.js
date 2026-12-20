@@ -501,8 +501,8 @@
         J.cursor({ctx}, bx, by, bx - dx, by - dy, jst);
         ctx.translate(bx - dx, by - dy);
         const tip = new Path2D('M0 0L12 5L6 7L4 13Z');
-        ctx.lineJoin = 'round'; ctx.lineWidth = 2; ctx.strokeStyle = '#032722'; ctx.stroke(tip);
-        ctx.fillStyle = '#e6fffa'; ctx.fill(tip);
+        ctx.lineJoin = 'round'; ctx.lineWidth = 2; ctx.strokeStyle = '#042430'; ctx.stroke(tip);
+        ctx.fillStyle = '#e6f7ff'; ctx.fill(tip);
       };
       const drawLook = (bx, by, env, ctx) => {
         const J = drawn(look) || Roamie.classic;

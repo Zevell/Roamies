@@ -1216,8 +1216,8 @@ enum Pal {
     static func c(_ hex: Int) -> NSColor {
         NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
     }
-    static let bg = c(0x051214), panel = c(0x071a1c), ink = c(0xe8fffa), ink2 = c(0xb4d8d1)
-    static let line = c(0x1d4a48), lineHi = c(0x2f7c74), lineHot = c(0x4fbfa9), accent = c(0x78ffe2)
+    static let bg = c(0x061322), panel = c(0x081c2e), ink = c(0xe8f9ff), ink2 = c(0xb4ccd8)
+    static let line = c(0x1d3b4a), lineHi = c(0x2f627c), lineHot = c(0x4f9abf), accent = c(0x78d2ff)
 }
 
 /// The onboarding's pixel frame: corners cut in two steps of `s` points (same polygon as .px in onboarding.css).
