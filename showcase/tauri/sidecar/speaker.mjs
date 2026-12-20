@@ -86,6 +86,49 @@ export function voiceProblemText(what, name) {
   return why ? `My voice isn't working right now: ${why}. Replies are text for now.` : "My voice isn't working right now, so replies are text for now.";
 }
 
+// The spoken-line queue (the voice cooldown): when lines come faster than the voice can speak them — a draw's
+// beats, app lines back to back — the service falls behind and every line is heard late, talking about events
+// that have already moved on. At most LINE_CAP lines are in flight (sent to the service, its audio not yet seen)
+// per reply; a line arriving then waits in a queue of its own, and that queue holds at most LINE_CAP: the oldest
+// queued line is dropped, so what is heard is the newest. A queued line that has waited over LINE_STALE_MS is
+// dropped instead of spoken, so nothing is ever tens of seconds stale. Lines at a normal pace never wait: with
+// room in flight they go straight out, in order, exactly as before.
+export const LINE_CAP = 2;
+export const LINE_STALE_MS = 40_000;
+
+/** One reply's spoken-line queue. gate.say(text): hand the line to send() when there is room (true when it went
+ * straight out), else queue it, dropping the oldest queued line past the cap. gate.audio(): audio of the newest
+ * in-flight line arrived — the ones before it are done and a slot frees, so queued lines go out. gate.clear():
+ * the reply ended or was stopped; everything queued goes unspoken. held/flying/dropped: for tests and logs. */
+export function lineGate({ cap = LINE_CAP, staleMs = LINE_STALE_MS, now = () => Date.now(), send }) {
+  const held = [];
+  let flying = 0, dropped = 0;
+  const forward = (text) => { send(text); flying++; };
+  return {
+    say(text) {
+      if (flying >= cap) {
+        held.push({ text, at: now() });
+        while (held.length > cap) { held.shift(); dropped++; } // the oldest queued line gives way to the newest
+        return false;
+      }
+      forward(text);
+      return true;
+    },
+    audio() {
+      if (flying > 1) flying = 1; // the service speaks in order: only the newest in-flight line can still be pending
+      while (flying < cap && held.length) {
+        const line = held.shift();
+        if (now() - line.at > staleMs) { dropped++; continue; } // waited too long: it would be stale anyway
+        forward(line.text);
+      }
+    },
+    clear() { held.length = 0; flying = 0; },
+    get held() { return held.length; },
+    get flying() { return flying; },
+    get dropped() { return dropped; },
+  };
+}
+
 // beatStore: { read(name), write(name, data) }, where beats made here are kept between runs (none: made again each run).
 export function createSpeaker({ emit, onSay = () => {}, onProblem = () => {}, log = () => {}, FishVoiceImpl = FishVoice, account = fishAccount, providers = {}, beatPhrases = BEATS, bundled = bundledBeats(), beatStore = null, LocalVoiceImpl = StudioVoice, localStatus = studioStatus, prewarmMs = PREWARM_MS,
   keepWarmMs = KEEP_WARM_MS, keepWarmIdleMs = KEEP_WARM_IDLE_MS, studioQuietMs = STUDIO_QUIET_MS, now = () => Date.now(), setTimer = (f, ms) => setTimeout(f, ms), clearTimer = (h) => clearTimeout(h) }) {
@@ -225,16 +268,19 @@ export function createSpeaker({ emit, onSay = () => {}, onProblem = () => {}, lo
     lastReq = now(); keepWarm();
     const id = `s${++seq}`, said = [], t0 = Date.now();
     let heard = false, done = false, v = null;
+    // The spoken-line queue (LINE_CAP): a burst of lines waits here instead of piling up in the service.
+    const gate = lineGate({ now, send: (s) => { onSay(s); said.push(s); v.say(s); } });
     const finish = (whole = false) => {
       if (done) return;
       done = true;
+      gate.clear();
       const chars = whole && heard ? said.join(' ').replace(/\[[^\]]*\]\s*/g, '').length : 0;
       emit({ kind: 'speech', id, end: true, ...(chars ? { chars } : {}) });
       if (current === me) current = null;
     };
     const me = {
       id,
-      say(s) { if (done) return; onSay(s); said.push(s); v.say(s); },
+      say(s) { if (done) return; gate.say(s); },
       beat() { return false; },
       end() { if (!done) v.end(); },
       abort() { if (done) return; finish(); v?.abort(); },
@@ -243,6 +289,7 @@ export function createSpeaker({ emit, onSay = () => {}, onProblem = () => {}, lo
       voice: localVoice,
       onAudio: (pcm, rate) => {
         if (done) return;
+        gate.audio();
         if (!heard) { heard = true; log('speech_first_audio', { id, provider: 'voicestudio', ms: Date.now() - t0 }); if (local && !local.ok) checkLocal(); } // working again: refresh the panel's status
         emit({ kind: 'speech', id, rate, pcm: Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString('base64') });
       },
@@ -317,17 +364,19 @@ export function createSpeaker({ emit, onSay = () => {}, onProblem = () => {}, lo
       if (f !== feel) { feel = f; emit({ kind: 'speech', id, feel: f, at: spoken }); }
       spoken += s.replace(/\[[^\]]*\]\s*/g, '').length + 1;
     };
+    // The spoken-line queue (LINE_CAP): lines arriving faster than the voice speaks them wait here, the oldest
+    // dropped first, so what is heard stays recent (see lineGate above).
+    const gate = lineGate({ now, send: (s) => {
+      onSay(s); mark(s); said.push(s);
+      const n = Buffer.byteLength(s);
+      if (to && legs === 1 && !ahead && bytes + n > to.after && P.models.indexOf(to.model) > P.models.indexOf(onModel)) toLong();
+      bytes += n;
+      if (ahead) ahead.held.push(s);
+      else { leg.push(s); v.say(s); }
+    } });
     const me = {
       id,
-      say(s) {
-        if (done) return;
-        onSay(s); mark(s); said.push(s);
-        const n = Buffer.byteLength(s);
-        if (to && legs === 1 && !ahead && bytes + n > to.after && P.models.indexOf(to.model) > P.models.indexOf(onModel)) toLong();
-        bytes += n;
-        if (ahead) ahead.held.push(s);
-        else { leg.push(s); v.say(s); }
-      },
+      say(s) { if (done) return; gate.say(s); },
       /** Something slow is starting: a short beat, unless it's already said something. */
       beat() {
         if (done || beat || said.length || heard) return false;
@@ -348,6 +397,7 @@ export function createSpeaker({ emit, onSay = () => {}, onProblem = () => {}, lo
     const finish = (whole = false) => {
       if (done) return;
       done = true;
+      gate.clear();
       ahead?.v.abort?.(); ahead = null;
       const chars = whole && heard ? said.join(' ').replace(/\[[^\]]*\]\s*/g, '').length : 0;
       emit({ kind: 'speech', id, end: true, ...(chars ? { chars } : {}) });
@@ -378,6 +428,7 @@ export function createSpeaker({ emit, onSay = () => {}, onProblem = () => {}, lo
       const cbs = {
         onAudio: (pcm) => {
           if (gone()) return;
+          gate.audio();
           if (!legHeard) {
             legHeard = true;
             if (base && m !== model) { model = m; downAt = now(); } // a cheaper model stood in for the reply's own

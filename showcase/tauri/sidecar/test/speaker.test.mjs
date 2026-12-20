@@ -554,7 +554,11 @@ console.log('bundled beats: passed');
   sp.setKey('k'); await tick();
   const r = sp.start();
   assert.equal(r.beat(), true);
-  r.say('[excited] We did it!'); r.say('[happy] Really.'); r.say('Next up.'); r.say('[sad] Oh.'); r.end();
+  // Audio arrives as each line is synthesized (the service streams in order), so none of them waits in the queue.
+  r.say('[excited] We did it!'); made.at(-1).onAudio(new Uint8Array([0, 0]));
+  r.say('[happy] Really.'); made.at(-1).onAudio(new Uint8Array([0, 0]));
+  r.say('Next up.'); made.at(-1).onAudio(new Uint8Array([0, 0]));
+  r.say('[sad] Oh.'); r.end();
   const feels = out.filter((m) => 'feel' in m).map(({ feel, at }) => [feel, at]);
   assert.deepEqual(feels, [['joy', 7], [null, 26], ['sad', 35]], 'the beat and spoken text before each; no repeat; no cue is a plain face');
   assert.ok(out.filter((m) => 'feel' in m).every((m) => m.id === r.id && m.kind === 'speech'));
