@@ -4,12 +4,16 @@
 (() => {
   const R = window.Roamie;
   const LEAD = 0.12; // cushion before a reply's first chunk, so the next chunk is never late
-  // Linux (WebKitGTK, #80): a chunk that comes just after the audio ran out (a stream in bursts, or an audio clock
-  // running ahead over Bluetooth) restarts it behind a cushion that doubles each time, so the rest join up. Longer
-  // pauses (a tool running) don't count; it eases back after a reply with none late. Elsewhere it stays LEAD.
-  const ADAPT = !!window.ROAMIE_LINUX, MAX_LEAD = 1, JITTER = 0.5;
+  // Everywhere (first added for Linux WebKitGTK, #80, now Windows WebView2 too): a chunk that comes just after the audio
+  // ran out (a stream in bursts, or the main thread busy) restarts it behind a cushion that doubles each time, so the
+  // rest join up. Longer pauses (a tool running) don't count; it eases back after a reply with none late.
+  const MAX_LEAD = 1, JITTER = 0.5;
+  // Fade-in only when a stream starts or restarts after a gap: chunks that follow each other are one continuous
+  // waveform, so they get no gain dip (a dip at every chunk made a low-frequency popping noise).
+  const FADE = 0.003;
   let lead = LEAD, late = false;
   let ac = null, out = null, meter = null, buf = null, id = null, endAt = 0, lv = 0;
+  let rs = null; // streaming resampler state for the current reply
   const live = new Set();
   // How fast the voice talks (characters a second), learned from each whole reply: its audio length against how much
   // text it said. Drawings pace their marks to it (ink.js).
@@ -37,9 +41,10 @@
 
   const ctx = () => {
     if (!ac) {
-      // Fish sends 44.1 kHz; a context at the same rate avoids resampling every chunk (older WebKit can't set it).
-      // Gemini's 24 kHz chunks say their own rate and are resampled as they play.
-      try { ac = new AudioContext({ sampleRate: 44100, latencyHint: 'interactive' }); } catch { ac = new AudioContext({ latencyHint: 'interactive' }); }
+      // Use the output device's own rate, so Chromium does not add a resample stage. Chunks at another rate
+      // (Gemini's 24 kHz) are resampled per chunk and faded at their edges.
+      // 'playback' gives a larger hardware buffer than 'interactive', to avoid underruns under load.
+      try { ac = new AudioContext({ latencyHint: 'playback' }); } catch { ac = new AudioContext(); }
       out = ac.createGain();
       meter = ac.createAnalyser(); meter.fftSize = 512; buf = new Float32Array(meter.fftSize);
       // The volume setting comes after the meter, so a quiet voice still moves the mouth fully.
@@ -50,42 +55,76 @@
     return ac;
   };
 
-  const pcm = (b64, rate) => {
+  const decodePcm = (b64) => {
     const raw = atob(b64), n = raw.length >> 1, f = new Float32Array(n);
     for (let i = 0; i < n; i++) { let v = raw.charCodeAt(2 * i) | (raw.charCodeAt(2 * i + 1) << 8); if (v > 32767) v -= 65536; f[i] = v / 32768; }
-    const b = ac.createBuffer(1, Math.max(1, n), rate);
-    b.getChannelData(0).set(f);
-    return b;
+    return f;
+  };
+
+  // Linear resampler that keeps its position and last sample across chunks of a reply, so the waveform is continuous
+  // at the chunk joins (no per-chunk resample edge). At the same rate the samples pass through unchanged.
+  const resample = (samples, srcRate, dstRate) => {
+    if (srcRate === dstRate) return samples;
+    if (!rs || rs.srcRate !== srcRate || rs.dstRate !== dstRate) rs = { srcRate, dstRate, step: srcRate / dstRate, pos: 0, coord: 0, last: null };
+    const n = samples.length, out = [];
+    for (;;) {
+      const i = Math.floor(rs.pos), next = i + 1;
+      const maxIndex = rs.coord + n - 1;
+      if (next > maxIndex) break;
+      const val = (k) => (rs.last !== null && k === rs.coord - 1 ? rs.last : samples[k - rs.coord]);
+      const a0 = val(i), a1 = val(next), f = rs.pos - i;
+      out.push(a0 + (a1 - a0) * f);
+      rs.pos += rs.step;
+    }
+    if (n) { rs.last = samples[n - 1]; rs.coord += n; }
+    return Float32Array.from(out);
   };
 
   const stop = () => {
     if (id) isOver(id);
-    id = null; endAt = 0;
+    id = null; endAt = 0; rs = null;
     if (!ac || !live.size) return;
     const t = ac.currentTime;
     out.gain.cancelScheduledValues(t); out.gain.setValueAtTime(out.gain.value, t); out.gain.linearRampToValueAtTime(0, t + 0.04);
-    for (const s of live) { try { s.stop(t + 0.05); } catch { /* not started */ } }
+    // Fade each source on its own gain (not the shared one), so a new reply's fade-in cannot undo this fade-out.
+    for (const { s, g } of live) {
+      try { g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0, t + 0.04); } catch { /* not started */ }
+      try { s.stop(t + 0.05); } catch { /* not started */ }
+    }
     live.clear();
   };
 
   const play = (m) => {
+    lastPcmAt = Date.now();
     const a = ctx();
-    if (m.id !== id) { stop(); id = m.id; secs = cursor = heard = 0; sched = []; if (!late) lead = Math.max(LEAD, lead * 0.75); late = false; }
-    const b = pcm(m.pcm, m.rate || 44100), s = a.createBufferSource();
-    s.buffer = b; s.connect(out);
+    const freshReply = m.id !== id;
+    if (freshReply) { stop(); id = m.id; secs = cursor = heard = 0; sched = []; if (!late) lead = Math.max(LEAD, lead * 0.75); late = false; }
+    const dstRate = a.sampleRate || 44100;
+    const samples = resample(decodePcm(m.pcm), m.rate || 44100, dstRate);
+    if (!samples.length) return;
+    const b = a.createBuffer(1, samples.length, dstRate);
+    b.getChannelData(0).set(samples);
+    const s = a.createBufferSource(), g = a.createGain();
+    s.buffer = b; s.connect(g); g.connect(out);
     const now = a.currentTime;
     // A new reply fades in over 30 ms (a replaced reply's tail never plays at full level).
     if (!live.size) { out.gain.cancelScheduledValues(now); out.gain.setValueAtTime(0, now); out.gain.linearRampToValueAtTime(1, now + 0.03); }
     const gap = endAt ? now - endAt : 0; // > 0: what was queued has already played out
     let cushion = LEAD;
-    if (ADAPT && gap > 0 && gap < JITTER) { late = true; lead = Math.min(MAX_LEAD, lead * 2); cushion = lead; }
+    if (gap > 0 && gap < JITTER) { late = true; lead = Math.min(MAX_LEAD, lead * 2); cushion = lead; }
+    const dur = b.duration;
     const at = Math.max(endAt, now + cushion);
-    s.start(at); endAt = at + b.duration; secs += b.duration; sched.push([at, b.duration]);
-    live.add(s);
-    s.onended = () => live.delete(s);
+    // Only a stream that starts (or restarts after a gap) fades in; chunks that join up keep a flat gain.
+    if (freshReply || gap > 0) { g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(1, at + Math.min(FADE, dur / 3)); }
+    s.start(at); endAt = at + dur; secs += dur; sched.push([at, dur]);
+    const entry = { s, g };
+    live.add(entry);
+    s.onended = () => live.delete(entry);
   };
 
   let vol = null, volume = 1;
+  // When the last audio chunk arrived: finished() waits out late chunks that follow the stream's "end" marker.
+  let lastPcmAt = 0;
   R.voiceOut = {
     setVolume(v) { volume = Number.isFinite(Number(v)) ? Math.max(0, Math.min(1, Number(v))) : 1; if (vol) vol.gain.value = volume; },
     handle(m) {
@@ -119,7 +158,7 @@
     },
     lead: () => lead,
     // That reply has nothing left to play: its end arrived (or it was stopped), and nothing is still sounding.
-    finished(rid) { return !this.playing() && (!rid || over.has(rid)); },
+    finished(rid) { return !this.playing() && (!rid || over.has(rid)) && (!lastPcmAt || Date.now() - lastPcmAt > 1500); },
     // Smoothed RMS, roughly 0 (quiet) to 1 (loud speech).
     level() {
       if (!this.playing()) return (lv = 0);
