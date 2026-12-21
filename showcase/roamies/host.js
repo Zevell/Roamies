@@ -593,6 +593,8 @@
     if (m.kind === 'keep_replies') { Roamie.keepReplies = !!m.on; return; }
     if (m.kind === 'size') { for (const t of Roamie.tiles ?? []) t.creature.setForm?.(m.size); return; }
     if (m.kind === 'look') {
+      // The look a background agent's mini is drawn in (minis.js): its icon wears the persona's colours.
+      Roamie.look = m.look;
       for (const t of Roamie.tiles ?? []) t.creature.setLook?.(m.look);
       field.setAttribute('aria-label', `Message for ${NAMES[m.look] ?? NAMES.classic}`);
       if (Roamie.notch) { Roamie.notch.name = NAMES[m.look] ?? NAMES.classic; Roamie.notch.look = m.look; }

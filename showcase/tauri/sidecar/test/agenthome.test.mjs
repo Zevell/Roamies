@@ -66,4 +66,24 @@ assert.equal(hideAfter({ state: 'waiting' }), 0, 'waiting for a yes: it stays');
 assert.equal(hideAfter(null), 0);
 assert.ok(/\.ah-pin\[hidden\] \{ display: none; \}/.test(homeSrc), 'a hidden pushpin takes no room');
 assert.ok(/\.ah-tools \{/.test(homeSrc), `the row's two buttons share a cell`);
+// The mini's own colours follow the look on screen: Cortana's hologram blues for her, the app's accent family for
+// every other look. glass.js is not loaded here, so its values are the fallbacks the file carries. The ramps come
+// from another realm, so they are compared as text.
+const { palette } = window.Roamie.minis;
+assert.equal(palette('cortana').join(' '), 'rgb(5,20,46) rgb(41,75,132) rgb(74,122,184) rgb(121,176,230) rgb(238,249,255)');
+const themedRamp = palette('classic').join(' ');
+assert.equal(themedRamp, 'rgb(4,36,48) rgb(14,69,96) rgb(42,182,240) rgb(120,210,255) rgb(230,247,255)');
+assert.notEqual(themedRamp, palette('cortana').join(' '), "Cortana's mini is not the default one");
+for (const [ramp, name] of [[palette('cortana'), 'cortana'], [palette('classic'), 'theme']]) {
+  assert.equal(ramp.length, 5, `${name}: five levels`);
+  for (const [i, c] of ramp.entries()) {
+    const [r, g, b] = c.match(/\d+/g).map(Number);
+    assert.ok(b >= g && g >= r, `${name}[${i}] is a blue, not a green: ${c}`);
+  }
+}
+// The fixed green is gone, and the mini follows the look the sidecar reports.
+const miniSrc = fs.readFileSync(new URL('../../../roamies/minis.js', import.meta.url), 'utf8');
+assert.ok(!miniSrc.includes('120, 255, 226'), 'the old fixed mint ramp is gone');
+assert.ok(/wearLook\(R\.look\)/.test(miniSrc), 'the mini wears the look on screen');
+assert.ok(/Roamie\.look = m\.look/.test(fs.readFileSync(new URL('../../../roamies/host.js', import.meta.url), 'utf8')), 'host.js records the look');
 console.log('agenthome tests: passed');

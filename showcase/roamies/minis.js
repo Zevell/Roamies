@@ -1,8 +1,10 @@
 // The mini agent: a small version of the Sidekick (the LED-matrix dither blob in its five-colour palette, ordered
 // dither, 3x3 dots on a 4 px grid at 2x, pixel eyes) drawn on a small canvas, in the poses of a background agent's
-// life: hatch, fly, work, wait, done, fail, stop. Also the pixel-art file icons of the "made" shelf and fileKind.
+// life: hatch, fly, work, wait, done, fail, stop. Its five colours are the look on screen's (R.look, set by host.js
+// from the sidecar), so a background agent's icon wears the persona's own colours instead of one fixed green.
+// Also the pixel-art file icons of the "made" shelf and fileKind.
 // API: Roamie.minis.draw(ctx, { size, dpr, pose, t, time, glyph, vx, vy, squash, reduce, seed }), .icon(kind),
-//      .fileKind(name, dir), .KINDS
+//      .fileKind(name, dir), .palette(look), .KINDS
 (() => {
   const R = window.Roamie;
 
@@ -72,7 +74,24 @@
   };
 
   // ---------- the mini agent ----------
-  const PAL = [[4, 16, 18], [14, 92, 96], [40, 196, 184], [120, 255, 226], [230, 255, 250]].map((c) => `rgb(${c.join(',')})`);
+  // Five levels of colour: 0 the darkest (its outline and eyes), 4 the brightest (the highlight and the sparks).
+  // Which five depends on the look: R.look is the persona on screen (host.js sets it from the sidecar when it
+  // changes), so a background agent wears its own persona's colours rather than one fixed green.
+  const rgbOf = (h) => `rgb(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(',')})`;
+  const ramp = (...hex) => hex.map(rgbOf);
+  // Cortana is a hologram: her own blues, the same five people.js draws her in (its hInk, hDeep, hShade, hMid, hIce).
+  const LOOK_PAL = { cortana: ramp('#05142e', '#294b84', '#4a7ab8', '#79b0e6', '#eef9ff') };
+  // Every other look is drawn in the app's accent family (glass.js), so those follow the theme instead. The
+  // fallbacks are glass.js's own values, for the tests, which load this file without it.
+  let themedPal = null;
+  const themed = () => {
+    if (!themedPal) { const G = R.glass; themedPal = ramp(G?.INKDARK ?? '#042430', G?.DEEP ?? '#0e4560', G?.MID ?? '#2ab6f0', G?.ACC ?? '#78d2ff', G?.HOT ?? '#e6f7ff'); }
+    return themedPal;
+  };
+  const palette = (look) => LOOK_PAL[look] ?? themed();
+  let PAL = palette(null);
+  // Called before every frame: a look that changed swaps the palette the poses draw in.
+  const wearLook = (look) => { const p = palette(look); if (p !== PAL) PAL = p; };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const ease = (u) => 1 - Math.pow(1 - clamp(u, 0, 1), 3);
   // Small glyphs (6x6, '#' lit) for what it's doing: writing, the web, a command, reading.
@@ -107,6 +126,7 @@
 
   /** Draws one frame of a mini on a canvas of size x size CSS px. t: seconds in this pose; time: a shared clock. */
   function draw(ctx, { size = 32, dpr = 1, pose = 'work', t = 0, time = 0, glyph = null, vx = 0, vy = 0, squash = 0, reduce = false, seed = 0 } = {}) {
+    wearLook(R.look);
     const G = R.glass, S = size * dpr, cell = Math.max(3, Math.round(2 * dpr)), T = reduce ? 0 : time;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
@@ -137,7 +157,7 @@
     if (pose === 'work') {
       cy += Math.sin(T * 2.4 + seed) * 1.2 * dpr; sy = 1 + Math.sin(T * 4.8 + seed) * 0.03; sx = 2 - sy;
       blob(ctx, cx, cy, r, sx, sy, 0, cell); eyes(ctx, cx, cy, r, sx, sy, cell, open, [0.3, 0]);
-      if (glyph && GLYPHS[glyph]) bits(ctx, GLYPHS[glyph], S - 7 * dpr, 0, Math.max(1, Math.round(dpr)), G?.HOT ?? '#e6f7ff');
+      if (glyph && GLYPHS[glyph]) bits(ctx, GLYPHS[glyph], S - 7 * dpr, 0, Math.max(1, Math.round(dpr)), PAL[4]);
       return;
     }
     if (pose === 'wait') {
@@ -147,7 +167,7 @@
       // A pixel "?" in a small bubble, top right.
       const px = Math.max(1, Math.round(dpr)), bx = S - 8 * dpr, by = 0;
       ctx.fillStyle = 'rgba(6,19,34,0.95)'; ctx.fillRect(bx - px, by, 7 * px, 9 * px);
-      bits(ctx, ASK, bx, by + px, px, G?.ACC ?? '#78d2ff');
+      bits(ctx, ASK, bx, by + px, px, PAL[3]);
       return;
     }
     if (pose === 'done') {
@@ -158,7 +178,7 @@
       // Sparkles, then the pen's tick (agent-cards.js draws the same mark).
       if (!reduce && t < 1.2) for (let i = 0; i < 4; i++) {
         const a = -Math.PI / 2 + (i - 1.5) * 0.9, d = 6 + t * 8, f = clamp(1 - Math.abs(t - 0.5) / 0.6, 0, 1);
-        ctx.globalAlpha = f; ctx.fillStyle = i % 2 ? (G?.ACC ?? '#78d2ff') : (G?.HOT ?? '#e6f7ff');
+        ctx.globalAlpha = f; ctx.fillStyle = i % 2 ? PAL[3] : PAL[4];
         const x = size / 2 + Math.cos(a) * (size * 0.3 + d) - 1, y = size / 2 - 4 + Math.sin(a) * (size * 0.3 + d) - 1;
         ctx.fillRect(x, y - 1, 1, 3); ctx.fillRect(x - 1, y, 3, 1);
       }
@@ -189,5 +209,5 @@
     blob(ctx, cx, cy, r, 1, 1, 0, cell); eyes(ctx, cx, cy, r, 1, 1, cell, open);
   }
 
-  R.minis = { draw, icon, fileKind, KINDS, GLYPHS: Object.keys(GLYPHS) };
+  R.minis = { draw, icon, fileKind, KINDS, GLYPHS: Object.keys(GLYPHS), palette };
 })();
