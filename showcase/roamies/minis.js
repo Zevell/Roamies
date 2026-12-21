@@ -1,7 +1,8 @@
-// The mini agent: a miniature portrait of the persona on screen — a hologram head in that look's own colours, drawn
-// on a small canvas — in the poses of a background agent's life: hatch, fly, work, wait, done, fail, stop. Its five
-// colours are the look on screen's (R.look, set by host.js from the sidecar), so a background agent's icon wears the
-// persona's own colours instead of one fixed green.
+// The mini agent: the persona on screen's own face at icon size — the same full-quality vector portrait the main
+// avatar wears (people.js), cropped to the head and hair, without the matrix code streams that play around her on
+// screen — drawn on a small canvas in the poses of a background agent's life: hatch, fly, work, wait, done, fail,
+// stop. The persona comes from R.look (host.js sets it from the sidecar), so a background agent's icon is the
+// persona actually on screen, whatever look that is.
 // Also the pixel-art file icons of the "made" shelf and fileKind.
 // API: Roamie.minis.draw(ctx, { size, dpr, pose, t, time, glyph, vx, vy, squash, reduce, seed }), .icon(kind),
 //      .fileKind(name, dir), .palette(look), .KINDS
@@ -42,7 +43,7 @@
     sheet: () => { const g = page(); row(g, 4, 2, 9, 'a'); for (const r of [6, 8]) row(g, r, 2, 9, 'm'); for (let r = 5; r <= 10; r++) put(g, [[r, 4], [r, 7]], 'm'); return g; },
     code: () => { const g = page(); put(g, [[6, 3], [7, 2], [8, 3], [6, 8], [7, 9], [8, 8], [5, 6], [6, 6], [7, 5], [8, 5], [9, 4]], 'h'); return g; },
     audio: () => { const g = page(); put(g, [[4, 7], [5, 7], [6, 7], [7, 7], [8, 7], [4, 8], [5, 9], [8, 5], [8, 6], [9, 4], [9, 5], [9, 6]], 'h'); return g; },
-    video: () => { const g = page(); put(g, [[5, 4], [6, 4], [6, 5], [7, 4], [7, 5], [7, 6], [8, 4], [8, 5], [9, 4]], 'h'); return g; },
+    video: () => { const g = page(); put(g, [[5, 4], [6, 4], [6, 5], [7, 4], [7, 5], [7, 6], [8, 4], [8, 5], [8, 6], [9, 4], [9, 5], [9, 6]], 'h'); return g; },
     archive: () => { const g = page(); for (let r = 1; r <= 7; r++) put(g, [[r, r % 2 ? 5 : 6]], 'h'); for (const r of [8, 9]) row(g, r, 5, 6, 'a'); return g; },
     other: () => { const g = page(); row(g, 5, 2, 8, 'm'); row(g, 7, 2, 7, 'm'); return g; },
     folder: () => { const g = blank(); box(g, 2, 0, 10, 11, 'd'); row(g, 1, 1, 4, 'a'); row(g, 4, 1, 10, 'm'); return g; },
@@ -56,7 +57,7 @@
       put(g, [[5, 4], [6, 3], [6, 4], [6, 5], [6, 8]], 'a'); row(g, 7, 2, 6, 'm'); row(g, 7, 7, 9, 'm'); row(g, 8, 1, 10, 'm'); row(g, 9, 1, 10, 'm'); return g;
     },
     slides: () => {
-      const g = blank(); box(g, 1, 0, 8, 11, 'd'); put(g, [[6, 2], [7, 2], [5, 4], [6, 4], [7, 4], [6, 8], [7, 8], [5, 8]], 'm');
+      const g = blank(); box(g, 1, 0, 10, 11, 'd'); put(g, [[6, 2], [7, 2], [5, 4], [6, 4], [6, 8], [7, 8], [5, 8]], 'm');
       put(g, [[3, 6], [4, 6], [5, 6], [6, 6], [7, 6]], 'h'); row(g, 9, 5, 6, 'a'); row(g, 10, 3, 8, 'a'); return g;
     },
     model: () => ['............', '.....hh.....', '...hhhhhh...', '.hhhhhhhhhh.', '.aahhhhhhmm.', '.aaaahhmmmm.', '.aaaaammmmm.', '.aaaaammmmm.', '.aaaaammmmm.', '.aaaaammmmm.', '...aaammm...', '.....am.....'].map((r) => r.split('')),
@@ -74,9 +75,10 @@
   };
 
   // ---------- the mini agent ----------
-  // Five levels of colour: 0 the darkest (the hair, the eyes and the outline), 4 the brightest (the highlight and
-  // the sparks). Which five depends on the look: R.look is the persona on screen (host.js sets it from the sidecar
-  // when it changes), so a background agent's icon is drawn in its own persona's colours rather than one fixed green.
+  // Five levels of colour: 0 the darkest, 4 the brightest. They colour the things drawn around the face rather than
+  // the face itself — the gathering dots of the hatch, the poof of a stop, the work glyph, the sparks of a done.
+  // Which five depends on the look: R.look is the persona on screen (host.js sets it from the sidecar when it
+  // changes), so those follow the persona's own colours rather than one fixed green.
   const rgbOf = (h) => `rgb(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(',')})`;
   const ramp = (...hex) => hex.map(rgbOf);
   // Cortana is a hologram: her own blues, the same five people.js draws her in (its hInk, hDeep, hShade, hMid, hIce).
@@ -111,14 +113,21 @@
   };
 
   // ---------- the miniature portrait ----------
-  // The mini is a small portrait of the persona, not a blob: one hologram head, drawn as vector shapes in a
-  // 32-unit space (one unit is size * dpr / 32 device pixels) so it stays legible from 24 px up. The shapes are
-  // written as compact paths and replayed into whatever context is drawing, which keeps them cheap, needs no
-  // Path2D, and works the same on every canvas. Everything a pose does — tilting, squashing, fading, blinking,
-  // materialising — is done to this one head.
-  // The order of brightness is what makes it read at this size: dark hair around it, a lit face inside, and the
-  // brightest things on the whole head are the eyes. A chin-length bob with its ends tucked toward the chin, the
-  // face within it, and a fringe swept across the brow.
+  // The mini is not a redraw of the persona: it is the persona's own face. people.js draws every look's full-quality
+  // vector portrait — the same renderer the main avatar wears — and the mini calls that renderer at icon size: the
+  // portrait is drawn larger than the icon and cropped to the head and hair, so the body falls away below. The
+  // matrix code streams that play around Cortana on screen are switched off for the mini (st.plain), so the icon is
+  // the plain face, crisp at 24 px and up. Everything a pose does — tilting, squashing, fading, blinking,
+  // materialising — is done around that one portrait.
+  // Where each persona's head sits in its 200-unit portrait space (units above the body point), so the icon can be
+  // centred on the head. Looks not listed here are human heads at about -17; the blob and the globe are centred.
+  const HEAD_Y = { classic: 0, jarvis: 0, glayos: -24, cortana: -21, ultren: -14 };
+  // The persona on screen, by the name the sidecar uses (R.look): JARVIS's globe, else the look's person from
+  // people.js, else the classic blob. Null when none of those are loaded.
+  const persona = () => (R.look === 'jarvis' ? R.jarvis : R.people?.[R.look] ?? R.classic);
+
+  // The old hand-drawn head, kept only as a fallback for contexts without people.js loaded (the tests load this
+  // file alone): a chin-length bob in the palette's five colours, in a 32-unit space.
   const HAIR = 'M0 -12.4C6.6 -12.4 10.9 -8.1 10.9 -1.6C10.9 4.1 9.9 8.7 8.3 11.3C7.4 12.6 5.5 12.3 5.8 10.6C6.6 6.6 6.9 2.2 6.4 -0.6L-6.4 -0.6C-6.9 2.2 -6.6 6.6 -5.8 10.6C-5.5 12.3 -7.4 12.6 -8.3 11.3C-9.9 8.7 -10.9 4.1 -10.9 -1.6C-10.9 -8.1 -6.6 -12.4 0 -12.4Z';
   const FACE = 'M0 -9.9C4.8 -9.9 7.8 -6.5 7.8 -1.5C7.8 3.6 5.5 7.6 2.3 9.4C0.8 10.2 -0.8 10.2 -2.3 9.4C-5.5 7.6 -7.8 3.6 -7.8 -1.5C-7.8 -6.5 -4.8 -9.9 0 -9.9Z';
   const FRINGE = 'M-8.6 -2.2C-9.2 -8.9 -4.8 -12 0.4 -12C5.9 -12 9 -8.6 9 -3C6.6 -6.8 3 -6.4 -0.9 -4.6C-4.1 -3.1 -6.4 -2.5 -8.6 -2.2Z';
@@ -135,9 +144,8 @@
       else ctx.closePath();
     }
   };
-  // The eyes: the brightest thing on the head, a dark pupil and one glint in each, so they read at 24 px. Closed
-  // to a dark lid when open < 0.25.
-  function eyes(ctx, open, look, mood) {
+  // The fallback's eyes: a dark pupil and one glint in each, closed to a dark lid when open < 0.25.
+  function fbEyes(ctx, open, look, mood) {
     const [ink, , , , ice] = PAL;
     for (const s of [-1, 1]) {
       const x = s * 3.5, y = -0.6;
@@ -155,9 +163,8 @@
       ctx.restore();
     }
   }
-  // The mouth: a small dark shape, curved by the mood. Filled rather than stroked, so a hair-thin line does not
-  // wash out at this size.
-  function mouth(ctx, mood) {
+  // The fallback's mouth: a small dark shape, curved by the mood.
+  function fbMouth(ctx, mood) {
     const [ink] = PAL;
     ctx.fillStyle = ink;
     ctx.beginPath();
@@ -167,20 +174,13 @@
     else ctx.ellipse(0, 5.8, 1.7, 0.55, 0, 0, TAU);
     ctx.fill();
   }
-  /**
-   * One head of the persona. o: cx, cy its centre; k one unit in device pixels; sx, sy its squash; rot its tilt;
-   * alpha how solid it is; open the eyelids; look the pupil direction; mood 'neutral' | 'smile' | 'frown' | 'o';
-   * t the clock the hologram shimmer runs on; reveal 0..1 for materialising in from the bottom.
-   */
-  function head(ctx, o) {
-    const { cx, cy, k, sx = 1, sy = 1, rot = 0, alpha = 1, open = 1, look = [0, 0], mood = 'neutral', t = 0, reveal = 1 } = o;
+  // The fallback head, drawn at the origin in a 32-unit space (one unit is k device pixels).
+  function simpleHead(ctx, o) {
+    const { k, open = 1, look = [0, 0], mood = 'neutral', t = 0 } = o;
     const [ink, deep, mid, lit, ice] = PAL;
-    const edge = -14 + ease(reveal) * 30;
-    ctx.save();
-    ctx.translate(cx, cy); ctx.rotate(rot); ctx.scale(k * sx, k * sy);
+    ctx.save(); ctx.scale(k, k);
     ctx.lineJoin = ctx.lineCap = 'round';
-    const a0 = (ctx.globalAlpha *= alpha);
-    if (reveal < 1) { ctx.beginPath(); ctx.rect(-16, -18, 32, edge + 18); ctx.clip(); }
+    const a0 = ctx.globalAlpha;
     // A bloom of light around the head, so it reads as a projection rather than a sticker.
     const bloom = ctx.createRadialGradient(0, -1, 3, 0, -1, 17);
     bloom.addColorStop(0, fade(lit, 0.3)); bloom.addColorStop(0.6, fade(lit, 0.12)); bloom.addColorStop(1, fade(lit, 0));
@@ -217,8 +217,8 @@
     ctx.fillStyle = rg; ctx.fill();
     trace(ctx, RIM);
     ctx.strokeStyle = lit; ctx.lineWidth = 0.7; ctx.globalAlpha = a0 * 0.7; ctx.stroke(); ctx.globalAlpha = a0;
-    eyes(ctx, open, look, mood);
-    if (k >= 0.8) mouth(ctx, mood);
+    fbEyes(ctx, open, look, mood);
+    if (k >= 0.8) fbMouth(ctx, mood);
     // The hologram: scanlines over the whole head and a slow bright sweep down it.
     ctx.save(); trace(ctx, HAIR); ctx.clip();
     const scan = ((t * 3) % 3 + 3) % 3;
@@ -227,8 +227,50 @@
     const sweep = -16 + (((t * 7) % 32) + 32) % 32;
     ctx.globalAlpha = a0 * 0.2; ctx.fillStyle = ice; ctx.fillRect(-13, sweep, 26, 1.7);
     ctx.restore();
+    ctx.restore();
+  }
+
+  /**
+   * One head of the persona. o: cx, cy its centre; k one unit of the 32-unit icon space in device pixels; sx, sy
+   * its squash; rot its tilt; alpha how solid it is; open the eyelids; look the pupil direction; mood 'neutral' |
+   * 'smile' | 'frown' | 'o'; t the clock the shimmer runs on; reduce the OS asks for stillness; reveal 0..1 for
+   * materialising in from the bottom.
+   */
+  function head(ctx, o) {
+    const { cx, cy, k, sx = 1, sy = 1, rot = 0, alpha = 1, open = 1, look = [0, 0], mood = 'neutral', t = 0, reduce = false, reveal = 1 } = o;
+    const S = 32 * k;
+    ctx.save();
+    ctx.translate(cx, cy); ctx.rotate(rot); ctx.scale(sx, sy);
+    const a0 = (ctx.globalAlpha *= alpha);
+    // Materialising: only the part of the projection that has arrived so far is drawn, bright at the line reached.
+    const edge = -S * 0.62 + ease(reveal) * S * 1.24;
+    if (reveal < 1) { ctx.beginPath(); ctx.rect(-S, -S * 0.7, S * 2, edge + S * 0.7); ctx.clip(); }
+    const J = persona();
+    if (!J?.body) { simpleHead(ctx, o); ctx.restore(); return; }
+    // The persona's own full-quality face, drawn larger than the icon so the head and hair fill it: the 200-unit
+    // portrait space maps to 2 * rad device pixels, and the head (about 166 units tall) fills the icon. st.plain
+    // switches off the matrix code streams; the pose's face state rides on the same fields the main avatar uses.
+    const rad = S * 0.55, s = rad / 100;
+    const st = {
+      t, mode: null, heard: null, voice: null, act: null, actA: 0, speed: 0, vx: 0, sq: 0,
+      open, look, wide: 0, dizzy: 0, sleepy: 0, happy: mood === 'smile' ? 1 : 0,
+      mouth: mood === 'frown' || mood === 'o' ? mood : null,
+      brow: mood === 'frown' ? 'angry' : null,
+      rest: null, feel: null, reduced: reduce, plain: true,
+    };
+    J.body({ ctx }, 0, -(HEAD_Y[R.look] ?? -17) * s, rad, st);
+    // Crop out the body: fade away everything below the chin, so the icon is the head and the hair alone. The cut
+    // sits just below the chin and the hair's tucked ends, and the fade completes at the bottom
+    // edge even with the work pose's bob.
+    const cut = 76 * s, fadeH = S * 0.12;
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.globalAlpha = a0;
+    const cg = ctx.createLinearGradient(0, cut, 0, cut + fadeH);
+    cg.addColorStop(0, 'rgba(0,0,0,0)'); cg.addColorStop(1, 'rgba(0,0,0,1)');
+    ctx.fillStyle = cg; ctx.fillRect(-S, cut, S * 2, S);
+    ctx.globalCompositeOperation = 'source-over';
     // Materialising: the bright line where the projection has reached so far.
-    if (reveal < 1) { ctx.globalAlpha = a0 * 0.9; ctx.fillStyle = ice; ctx.fillRect(-11, edge - 0.7, 22, 1.4); }
+    if (reveal < 1) { ctx.globalAlpha = a0 * 0.9; ctx.fillStyle = PAL[4]; ctx.fillRect(-S * 0.36, edge - 0.7, S * 0.72, 1.4); }
     ctx.restore();
   }
 
@@ -244,7 +286,7 @@
     // One head, and everything a pose does to it: where it sits, how it is squashed, what its face is doing.
     let cx = S / 2, cy = S / 2, sx = 1, sy = 1, rot = 0, alpha = 1, reveal = 1, mood = 'neutral';
     let open = blinkAt(T, seed) ? 0.1 : 1, look = [0, 0];
-    const o = () => ({ cx, cy, k, sx, sy, rot, alpha, reveal, open, look, mood, t: T + seed });
+    const o = () => ({ cx, cy, k, sx, sy, rot, alpha, reveal, open, look, mood, t: T + seed, reduce });
 
     if (pose === 'hatch') {
       const u = reduce ? 1 : clamp(t / 0.6, 0, 1);

@@ -777,7 +777,8 @@
       c.restore();
       // Thinking: her state indicator, so it runs even when the OS asks for reduced motion (which freezes the rest of
       // her ambient shimmer below) — otherwise nothing on screen shows she is thinking on a PC with animations off.
-      if (true) { // the matrix code streams play all the time now, not only while she thinks
+      if (s2.plain) { /* The agent's mini (minis.js) asks for a plain face: no matrix streams around it. */ }
+      else if (true) { // the matrix code streams play all the time now, not only while she thinks
         // Columns of blocky hologram code float up around her and dissolve near the top. The glyph size grows as her
         // body gets smaller on screen, so the code stays readable at the app's own body size.
         const mclock = s2.t ?? t;
