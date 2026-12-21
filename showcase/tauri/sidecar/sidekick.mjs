@@ -682,11 +682,78 @@ const userName = (() => {
 // ---------- tools ----------
 // The open request's voice, if replies are spoken: draw's beat lines are said on it, in order with the reply.
 let turnVoice = null;
+// Voice cooldown: only one spoken update plays at a time. When speech arrives while earlier audio is still playing, the
+// model request is rejected (not queued) and the model is told to wait and include its last message next time. Every
+// sentence and beat of one model turn belongs to that turn; a new turn (after tool results, or a steering re-submit)
+// is decided afresh. A final turn that could not be re-submitted is spoken once the cooldown ends, so nothing is lost.
+let voiceTurn = null; // 'ok' | 'blocked' | null for the current model turn
+let voiceRejected = ''; // text of the blocked turn
+let voiceLastBlocked = false; // the previous turn's speech was rejected (its repeat still needs to be spoken)
+let voiceRepeat = false; // the reply event being handled is a repeat of a blocked turn
+let voiceNotice = false; // the model has not yet been told its speech request was rejected
+let voiceKeepAlive = null; // keeps the stall timer from firing while waiting out a cooldown
+let pendingVoiceNotice = null; // a rejection notice held for a provider that cannot be steered mid-run
+const resetVoiceTurn = () => { voiceTurn = null; voiceRejected = ''; };
+const resetVoiceGate = () => { resetVoiceTurn(); voiceLastBlocked = false; voiceRepeat = false; voiceNotice = false; };
+const voiceSeconds = () => Math.max(1, Math.ceil(speech.cooldown() / 1000));
+const voiceMessage = (secs, rejected) => `Voice request rejected: the user did not see or hear your last message - it was never drawn on screen and never spoken. Wait ${secs} seconds before your next voice request, then resay whatever the user needs from it. The rejected message: "${rejected}"`;
+// Returns true when the line went to the voice; false when this turn's voice request was rejected.
+function voiceSend(line) {
+  if (!turnVoice) return false;
+  if (voiceTurn === null) voiceTurn = speech.cooldown() > 0 ? 'blocked' : 'ok';
+  if (voiceTurn !== 'ok') {
+    const first = !voiceRejected;
+    voiceRejected = voiceRejected ? `${voiceRejected} ${line}` : line;
+    voiceLastBlocked = true; voiceNotice = true;
+    if (first) logLine('voice_rejected', { waitMs: speech.cooldown() });
+    return false;
+  }
+  voiceRejected = ''; voiceLastBlocked = false; voiceNotice = false;
+  turnVoice.say(line);
+  return true;
+}
+function voiceTakeNotice() {
+  if (!voiceNotice) return null;
+  voiceNotice = false;
+  return voiceMessage(voiceSeconds(), voiceRejected);
+}
+// Resolves once the cooldown is really over (it can extend as more audio chunks arrive), or when the request stops.
+function waitVoice(signal) {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    let timer = null, tick = null;
+    const done = () => { clearTimeout(timer); clearInterval(tick); signal?.removeEventListener('abort', done); resolve(); };
+    const check = () => {
+      const left = speech.cooldown();
+      if (left <= 0) return done();
+      clearTimeout(timer);
+      timer = setTimeout(check, left + 30);
+      timer.unref?.();
+    };
+    tick = setInterval(() => voiceKeepAlive?.(), 30_000);
+    tick.unref?.();
+    signal?.addEventListener('abort', done, { once: true });
+    check();
+  });
+}
+// gg-agent steering (models on API providers): the rejection notice waits until the audio is done, then continues the
+// same run so the model can re-submit its last message with whatever is new.
+async function voiceSteering(context) {
+  if (!voiceNotice) return null;
+  const secs = voiceSeconds();
+  const signal = controller?.signal;
+  if (context?.atStop) {
+    await waitVoice(signal);
+    if (signal?.aborted || !voiceNotice) return null;
+  }
+  voiceNotice = false;
+  return [{ role: 'user', content: voiceMessage(secs, voiceRejected), provenance: { source: 'runtime', kind: 'notification', visibility: 'hidden' } }];
+}
 const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn } = createTools({
   focus: HANDS_OK ? { start: (m, t) => startFocus(m, t), stop: () => stopFocus() } : null,
   firedReminders: () => firedReminders,
   allowActions: () => config.allowActions, skipAllow: () => !!config.allowActions && !!config.skipAllow, ui, ask, openUrl, userName,
-  speak: (line) => { if (!turnVoice) return false; turnVoice.say(line); return true; },
+  speak: (line) => voiceSend(line),
   onHandoff: (task) => { activity.handoff(task); panel(); },
   commitmentsText: () => [commitmentsText(), doneTodayText() && `Done today:\n${doneTodayText()}`].filter(Boolean).join('\n'),
   onCommitments: (c) => { menu(); scheduleReminders(); showList({ flash: c?.id, seconds: 6 }); syncSoon(); },
@@ -718,6 +785,21 @@ tools.push({
   parameters: z.object({}),
   execute: async () => aboutRoamies({ name: lookName(), looks: LOOKS.map(([, label]) => label), mac: MAC, linux: LINUX, snap: SNAP_OK, pointer: POINTER_OK, voice: VOICE_OK, hotkeys: HOTKEYS_OK, wake: VOICE_OK && WAKE_OK }),
 });
+// Claude Code cannot be steered mid-run: for it, a rejected voice request rides on the next tool result instead.
+for (const t of tools) {
+  const run = t.execute;
+  if (typeof run !== 'function') continue;
+  t.execute = async (...args) => {
+    const r = await run(...args);
+    if (agentRoute !== 'claude-code' || !voiceNotice) return r;
+    const note = voiceTakeNotice();
+    if (!note) return r;
+    if (typeof r === 'string') return `${r}\n\n${note}`;
+    if (Array.isArray(r) && r.every((p) => p?.type === 'text')) return [...r, { type: 'text', text: note }];
+    if (r && typeof r === 'object' && typeof r.content === 'string') return { ...r, content: `${r.content}\n\n${note}` };
+    return r;
+  };
+}
 // Background agents (agents.mjs): each runs in its own process on the model picked when it starts.
 let turnImage = null; // the picture sent with the request being answered, for send_agent's "snap"
 const skillsUsed = new Set(); // skills followed during the request being answered (the learning pass may improve one)
@@ -871,7 +953,7 @@ const VOICE_ON = () => config.replies === 'voice' && speech.on;
 const replyStyle = () => !VOICE_ON() ? TEXT_STYLE : tts().local ? VOICE_STYLE : `${VOICE_STYLE}\n${CUE_STYLE}`;
 const TEXT_STYLE = `Small speech bubbles: 1 to 3 sentences unless asked for detail. Light markdown (**key word**, \`code\` for commands/files, [links](https://…)), occasional emoji; no headings, tables or *waves*. A quick web fact stays a short bubble. Lists: one sentence before the points; the card renders markdown, no preamble.`;
 const VOICE_STYLE = `Write for the ear: your bubble is spoken. 1 to 3 short plain sentences (6 to 20 words each, contractions welcome); say numbers, times and money naturally. No markdown, emoji, links, paths or code: name the site, file or app. Speak jokes, advice and explanations (draw alongside when helpful); stories in 4 to 6 sentences. Speak quick web facts normally. Reading material below isn't spoken: lists/options after 1 or 2 sentences, "> " lines for drafts, triple backticks for code. Never announce lists or read the screen aloud.
-Before slow work (web, pages, files, screen, apps, commands), say a 2 to 6 word beat ("On it, checking Paris.") and call the tool together. One short line per new stage; no beat for immediate answers.`;
+Before slow work (web, pages, files, screen, apps, commands), say a 2 to 6 word beat ("On it, checking Paris.") and call the tool together; no beat for immediate answers. Only one update plays at a time: speak only when something meaningful changes, not every step, and keep each update short. If a speech request is rejected ("Voice requests are disabled at this time..."), keep working and when you next speak include your last message with the new update in one concise message.`;
 const CUE_STYLE = `Your voice carries feeling: square-bracket cues are performed, not shown. Most replies want a fitting cue, often at the start. Moods: ${VOICE_CUES.emotions.filter((e) => !EMOTES.includes(e)).join(', ')}. Start a sentence with one; modify with slightly, very or extremely, or pair [warm and curious]. Before words: ${VOICE_CUES.tones.join(', ')}. Sounds (write the sound too, e.g. "[chuckling] Heh"): ${VOICE_CUES.sounds.join(', ')}. Pauses/background: ${VOICE_CUES.effects.join(', ')}. Or plain words [quietly, a little embarrassed]. Match the moment, never filler; at most one mood and one sound per sentence. Shouting, sobbing and background only when truly fitting.`;
 const stablePrompt = () => `You are ${lookName()}, ${LOOK_BODY[config.look] ?? LOOK_BODY.classic} on ${userName}'s screen, their desktop companion in Roamies ${VERSION} by Ken Kai (Mac, Windows, Linux). Appearance sets your name and your voice: ${LOOKS.slice(0, -1).map(([, n]) => n).join(', ')} or ${LOOKS.at(-1)[1]}. Adopt switches immediately. Never call yourself Sidekick.
 For any Roamies question call about_roamies first. Answer from it; never invent features or settings.
@@ -1091,6 +1173,7 @@ function makeAgent(cc) {
     },
     thinking: thinkingFor(routed?.slot ?? 'default', config.provider, config.model),
     signal: controller.signal,
+    getSteeringMessages: (context) => voiceSteering(context),
   };
   if (cc) {
     const sid = session?.id;
@@ -1134,11 +1217,11 @@ async function playTour() {
   if (!t || busy) return;
   tourPending = null;
   const voice = VOICE_ON() ? speech.start() : null;
-  turnVoice = voice;
+  turnVoice = voice; resetVoiceGate();
   // Like the rest of the app's drawings it can be cleared, and it also goes by itself a while after it's done.
   try { await ink.show(tourBeats(userName, lookName(), t.goal, { mac: MAC }), `tour-${++tours}`, { fade: 45 }); }
   catch (e) { console.error('tour', e); }
-  finally { if (turnVoice === voice) turnVoice = null; voice?.end(); }
+  finally { if (turnVoice === voice) { turnVoice = null; resetVoiceGate(); } voice?.end(); }
 }
 // The setup guide's showcase: a fixed drawing of what it can do, while the guide steps aside. The guide follows
 // along (each beat as it starts, done when drawn) and comes back once every card is gone: faded 2.5 s after the end,
@@ -1150,10 +1233,10 @@ async function playShowcase() {
   ink.clear(); // a replay starts clean, even while the last one is still fading
   const me = showcase = { id: `showcase-${++showcases}`, watch: null, drawn: false };
   const voice = VOICE_ON() ? speech.start() : null;
-  turnVoice = voice;
+  turnVoice = voice; resetVoiceGate();
   try { await ink.show(showcaseBeats(userName, lookName()), me.id, { fade: 2.5 }); }
   catch (e) { console.error('showcase', e); if (showcase === me) endShowcase('failed'); }
-  finally { if (turnVoice === voice) turnVoice = null; voice?.end(); }
+  finally { if (turnVoice === voice) { turnVoice = null; resetVoiceGate(); } voice?.end(); }
 }
 // Ended before it was all drawn (Esc, leaving the step): its voice stops with it.
 function endShowcase(phase) {
@@ -1764,8 +1847,11 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   const byApp = !intro && (!!news || String(text).startsWith('(System'));
   const voice = VOICE_ON() ? speech.start({ long: byApp && !!config.fishLongApp }) : (speech.stop(), null);
   turnVoice = voice;
+  resetVoiceGate();
+  // A turn that begins inside a voice cooldown is rejected whole: nothing is drawn and nothing is spoken.
+  if (voice && speech.cooldown() > 0) voiceTurn = 'blocked';
   if (voice && intro) guideVoices.add(voice.id);
-  const spoken = voice && new SpeechText((t) => voice.say(t), speech.localOpts?.());
+  const spoken = voice && new SpeechText((t) => { voiceSend(t); }, speech.localOpts?.());
   let stalled = false, watch = null, learnAfter = false, rated = false, learn = null;
   try {
     // Voice: a short first line before a tool ("On it, checking Paris.") is a beat: it's spoken, but not
@@ -1774,6 +1860,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     // released at a sentence end, since "On it, checking Paris." is a whole sentence; past 40 characters it's an answer.
     let beatText = voice ? '' : null, trimNext = false;
     const showText = (text) => {
+      if (voiceTurn === 'blocked') return; // a rejected turn is never drawn
       if (trimNext) { text = text.replace(/^\s+/, ''); if (!text) return; trimNext = false; }
       ui({ kind: 'agent', e: { type: 'text', text } });
     };
@@ -1791,6 +1878,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     const reply = new ReplyStream((ev) => {
       if (spoken && ev.type === 'emote') spoken.emote(ev.action);
       if (spoken && ev.type === 'text') spoken.push(ev.text);
+      if (ev.type === 'repeat') { if (spoken && voiceRepeat) spoken.push(ev.text); return; }
       if (ev.type !== 'text') return ui({ kind: 'agent', e: ev });
       if (cues) { ev = { ...ev, text: cues.push(ev.text) }; if (!ev.text) return; }
       if (beatText == null) return showText(ev.text);
@@ -1814,7 +1902,9 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     const nudge = !agentish && !intro && !news && !handoff ? delegateNote(text, crewNow(), config.delegate) : '';
     const toAgent = agentish ? `${stamped}\n(They asked for an agent: call send_agent.)` : nudge ? `${stamped}\n${nudge}` : stamped;
     const asked = handoff ? `${toAgent}\n${handoffNote({ userName, assistant: lookName(), reason: handoff.reason, from: handoff.from, kind: handoff.kind, words: turnWords, untilText: handoff.untilText, because: handoff.because, fix: handoff.fix })}` : toAgent;
-    const sent = brief ? `${asked}\n(${brief.note})` : asked;
+    const sentBase = brief ? `${asked}\n(${brief.note})` : asked;
+    const sent = pendingVoiceNotice ? `${pendingVoiceNotice}\n\n${sentBase}` : sentBase;
+    if (pendingVoiceNotice) pendingVoiceNotice = null;
     // An area snap rides along as an image in the same message.
     const content = image ? [{ type: 'text', text: `${sent}\n(Attached: the area of the screen I ${note ? 'marked' : 'selected'}.${note ? ` ${note}` : ''})` }, image] : sent;
     lastReply = ''; lastFailed = false; lastInput = null;
@@ -1834,6 +1924,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     const ctl = controller;
     const lookups = new Set();
     watch = stallWatch(STALL_MS, () => { stalled = true; logLine('stalled', { turn, ms: Date.now() - use.t }); ctl.abort(); });
+    voiceKeepAlive = () => watch?.event({ type: 'voice_wait' });
     for await (const e of agentEvents(agent.prompt(content))) {
       watch.event(e);
       // Lookup turns count toward usage but aren't desktop actions or examples to learn from.
@@ -1852,7 +1943,9 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
         if (hold != null) { hold += echo.flush(); if (e.stopReason !== 'tool_use') release(); }
         fresh = true;
         { const t = echo.flush(); if (launched) spoken?.push(t); else { reply.push(t); lastReply += t; } }
+        voiceRepeat = voiceLastBlocked;
         reply.endTurn();
+        voiceRepeat = false;
         spoken?.flush();
         releaseBeat(false);
         trail.settle();
@@ -1895,6 +1988,8 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
       }
       else if (e.type === 'server_tool_call' && (spoken?.flush(), releaseBeat(true), voice?.beat(), true)) { ui({ kind: 'agent', e: { type: 'tool', id: e.id, anim: anim('web_search', {}) } }); activity.start(e.id, 'web_search', {}); panel(); }
       else if (e.type === 'server_tool_result') { ui({ kind: 'agent', e: { type: 'tool_end', id: e.toolUseId ?? e.id, isError: false } }); activity.end(e.toolUseId ?? e.id, false); panel(); }
+      // A new model turn (after tool results, or after a rejection notice was injected) gets a fresh voice decision.
+      else if (e.type === 'checkpoint' || e.type === 'steering_message') resetVoiceTurn();
       else if (e.type === 'error') throw e.error;
     }
     doneWriting();
@@ -1905,7 +2000,11 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     releaseBeat(false);
     // Stop from the menu ends the stream quietly; an interruption by a new request (quiet) doesn't count.
     if (controller.signal.aborted && !quiet) lastFailed = true;
-    if (controller.signal.aborted) voice?.abort(); else { spoken?.flush(); voice?.end(); }
+    spoken?.flush();
+    // A rejected turn stays gone: no delayed catch-up. Providers that cannot be steered mid-run get the
+    // notice on their next request, so every rejection tells the model exactly what was lost.
+    if (voice && voiceNotice) pendingVoiceNotice = voiceMessage(voiceSeconds(), voiceRejected);
+    if (controller.signal.aborted) voice?.abort(); else voice?.end();
     trail.end();
     ink.endRequest();
     // Asked by voice and answered with a question: the overlay opens the mic once the reply has been typed and said.
@@ -1946,7 +2045,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     }
   } finally {
     watch?.stop();
-    busy = false; turnVoice = null; turnImage = null;
+    busy = false; turnVoice = null; turnImage = null; voiceKeepAlive = null; resetVoiceGate();
     if (controller.signal.aborted) holdWake(false); // stopped: let go of the wake hold now, not when the reply would have ended
     stir(); saidCap = setTimeout(() => { saidPending = false; holdWake(false); stir(); }, 90_000);
     // A tool cut off by Stop never reports back: end its tag too, or the Sidekick kept showing it ("looking at
