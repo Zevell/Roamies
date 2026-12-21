@@ -38,7 +38,7 @@ const LONG = ['Hello there.', 'This one takes it past twenty.']; // 12 bytes, th
   const { sp } = await setup({ long: null });
   assert.equal(sp.long, null);
   const r = sp.start();
-  // Audio arrives as each line is synthesized (the service streams in order), so none waits in the line queue.
+  // Audio arrives as each line is synthesized (the service streams in order); there is no line queue.
   for (const s of [...LONG, 'And a third one, longer still than the others.']) { r.say(s); made[0].onAudio(pcm(1)); }
   r.end();
   assert.equal(made.length, 1); assert.equal(made[0].model, 'drama-3');

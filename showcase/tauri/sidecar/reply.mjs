@@ -92,7 +92,7 @@ export class ThinkFilter {
 
 export class ReplyStream {
   constructor(emit) {
-    this.emit = emit; // ({ type: 'text', text } | { type: 'emote', action })
+    this.emit = emit; // ({ type: 'text', text } | { type: 'repeat', text } | { type: 'emote', action })
     this.pending = ''; // raw text that might still be the start of a tag
     this.turn = ''; // this turn's visible text so far
     this.held = ''; // visible text held back while it matches the previous turn
@@ -147,11 +147,14 @@ export class ReplyStream {
   /** Call at each turn boundary (after the model's message and its tool results). */
   endTurn() {
     this.flushPending();
-    // Whatever is still held only repeated the previous turn, so it is dropped.
+    // Whatever is still held only repeated the previous turn: it is not shown again, but the voice still gets it
+    // (a rejected voice request is re-submitted as a repeat of the last message).
+    const repeat = this.held;
     this.held = '';
     if (norm(this.turn)) this.prev = norm(this.turn);
     this.turn = '';
     this.started = false;
+    if (repeat) this.emit({ type: 'repeat', text: repeat });
   }
 
   finish() { this.flushPending(); this.held = ''; }

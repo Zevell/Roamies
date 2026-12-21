@@ -86,52 +86,15 @@ export function voiceProblemText(what, name) {
   return why ? `My voice isn't working right now: ${why}. Replies are text for now.` : "My voice isn't working right now, so replies are text for now.";
 }
 
-// The spoken-line queue (the voice cooldown): when lines come faster than the voice can speak them — a draw's
-// beats, app lines back to back — the service falls behind and every line is heard late, talking about events
-// that have already moved on. At most LINE_CAP lines are in flight (sent to the service, its audio not yet seen)
-// per reply; lines arriving then wait in a queue of their own, and every queued line is kept so a reply is never
-// heard with a gap in the middle. A queued line that has waited over LINE_STALE_MS is dropped instead of spoken, so
-// nothing is ever tens of seconds stale. Lines at a normal pace never wait: with room in flight they go straight
-// out, in order, exactly as before. When the reply's words are all said, flush() lets the queued ones through:
-// the reply is heard to its last sentence.
-export const LINE_CAP = 2;
-export const LINE_STALE_MS = 40_000;
-
-/** One reply's spoken-line queue. gate.say(text): hand the line to send() when there is room (true when it went
- * straight out), else queue it (no line is dropped on a burst). gate.audio(): audio of the newest
- * in-flight line arrived — the ones before it are done and a slot frees, so queued lines go out. gate.clear():
- * the reply ended or was stopped; everything queued goes unspoken. held/flying/dropped: for tests and logs. */
-export function lineGate({ cap = LINE_CAP, staleMs = LINE_STALE_MS, now = () => Date.now(), send }) {
-  const held = [];
-  let flying = 0, dropped = 0;
-  const forward = (text) => { send(text); flying++; };
-  return {
-    say(text) {
-      if (flying >= cap) {
-        held.push({ text, at: now() });
-        return false;
-      }
-      forward(text);
-      return true;
-    },
-    audio() {
-      if (flying > 1) flying = 1; // the service speaks in order: only the newest in-flight line can still be pending
-      while (flying < cap && held.length) {
-        const line = held.shift();
-        if (now() - line.at > staleMs) { dropped++; continue; } // waited too long: it would be stale anyway
-        forward(line.text);
-      }
-    },
-    // The reply's words have all been said: whatever is still queued is the reply's own last sentences, so it goes
-    // out now instead of being dropped — the service speaks the queue in order and then ends. Bursts while the reply
-    // is still streaming are capped exactly as before (see above).
-    flush() { while (held.length) forward(held.shift().text); },
-    clear() { held.length = 0; flying = 0; },
-    get held() { return held.length; },
-    get flying() { return flying; },
-    get dropped() { return dropped; },
-  };
-}
+// The voice cooldown: while audio from a reply is still playing, new speech requests are rejected instead of queued,
+// so small updates never pile up and play late after the moment has passed. A new model turn is refused by sidekick.mjs
+// and told to wait and include its last message in its next request. The audio length is in the PCM (16-bit mono)
+// at the rate it plays; a small lead covers the overlay starting playback. Until the service has sent all its audio,
+// a text-length estimate (with room for generation time) keeps the cooldown up; the real audio length takes over as
+// chunks arrive and once the reply's audio is complete.
+export const COOLDOWN_LEAD_MS = 120;
+export const GENERATION_ESTIMATE_MS = 800;
+export const SPEECH_MS_PER_CHAR = 70;
 
 // beatStore: { read(name), write(name, data) }, where beats made here are kept between runs (none: made again each run).
 export function createSpeaker({ emit, onSay = () => {}, onProblem = () => {}, log = () => {}, FishVoiceImpl = FishVoice, account = fishAccount, providers = {}, beatPhrases = BEATS, bundled = bundledBeats(), beatStore = null, LocalVoiceImpl = StudioVoice, localStatus = studioStatus, prewarmMs = PREWARM_MS,
@@ -140,6 +103,17 @@ export function createSpeaker({ emit, onSay = () => {}, onProblem = () => {}, lo
   let P = all.fish; // the service in use
   let key = null, voice = P.defaultVoice, pref = P.pick ?? P.models[0], model = pref, seq = 0, current = null, checking = null, downAt = 0;
   let long = null; // long replies (#222): { model, after } from setLong, or null (off)
+  let audioEndAt = 0; // cooldown: when the audio handed to the overlay finishes playing (ms)
+  let pendingEndAt = 0; // cooldown floor while the service is still generating audio for lines already sent
+  const noteAudio = (rate, bytes) => {
+    if (!(rate > 0) || !(bytes > 0)) return;
+    audioEndAt = Math.max(audioEndAt, now() + COOLDOWN_LEAD_MS) + (bytes / 2 / rate) * 1000;
+  };
+  const noteLine = (s) => {
+    const chars = String(s ?? '').replace(/\[[^\]]*\]\s*/g, '').trim().length;
+    pendingEndAt = Math.max(pendingEndAt, audioEndAt, now() + COOLDOWN_LEAD_MS) + GENERATION_ESTIMATE_MS + chars * SPEECH_MS_PER_CHAR;
+  };
+  const cooling = () => audioEndAt > now() || pendingEndAt > now();
   // A stand-in model (not the free tier, which the account check manages) gives way to the pick after a while.
   const backToPick = () => {
     if (model !== pref && model !== P.freeModel && now() - downAt >= BACK_TO_PICK_MS) { model = pref; log('speech_model', { model, why: 'back to the pick' }); }
@@ -216,6 +190,7 @@ export function createSpeaker({ emit, onSay = () => {}, onProblem = () => {}, lo
 
   function stopAll() {
     if (current) { current.abort(); current = null; }
+    audioEndAt = 0; pendingEndAt = 0; // the overlay stops playback, so the cooldown ends with it
     emit({ kind: 'speech', stop: true });
   }
 
@@ -272,28 +247,26 @@ export function createSpeaker({ emit, onSay = () => {}, onProblem = () => {}, lo
     lastReq = now(); keepWarm();
     const id = `s${++seq}`, said = [], t0 = Date.now();
     let heard = false, done = false, v = null;
-    // The spoken-line queue (LINE_CAP): a burst of lines waits here instead of piling up in the service.
-    const gate = lineGate({ now, send: (s) => { onSay(s); said.push(s); v.say(s); } });
     const finish = (whole = false) => {
       if (done) return;
       done = true;
-      gate.clear();
+      pendingEndAt = 0; // all audio has arrived (or the reply failed): the real audio length drives the cooldown
       const chars = whole && heard ? said.join(' ').replace(/\[[^\]]*\]\s*/g, '').length : 0;
       emit({ kind: 'speech', id, end: true, ...(chars ? { chars } : {}) });
       if (current === me) current = null;
     };
     const me = {
       id,
-      say(s) { if (done) return; gate.say(s); },
+      say(s) { if (done) return; onSay(s); said.push(s); noteLine(s); v.say(s); },
       beat() { return false; },
-      end() { if (!done) { gate.flush(); v.end(); } }, // the queued last sentences are spoken, then the reply ends
+      end() { if (!done) v.end(); },
       abort() { if (done) return; finish(); v?.abort(); },
     };
     v = new LocalVoiceImpl({
       voice: localVoice,
       onAudio: (pcm, rate) => {
         if (done) return;
-        gate.audio();
+        noteAudio(rate, pcm.byteLength);
         if (!heard) { heard = true; log('speech_first_audio', { id, provider: 'voicestudio', ms: Date.now() - t0 }); if (local && !local.ok) checkLocal(); } // working again: refresh the panel's status
         emit({ kind: 'speech', id, rate, pcm: Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString('base64') });
       },
@@ -368,22 +341,21 @@ export function createSpeaker({ emit, onSay = () => {}, onProblem = () => {}, lo
       if (f !== feel) { feel = f; emit({ kind: 'speech', id, feel: f, at: spoken }); }
       spoken += s.replace(/\[[^\]]*\]\s*/g, '').length + 1;
     };
-    // The spoken-line queue (LINE_CAP): lines arriving faster than the voice speaks them wait here, the oldest
-    // dropped first, so what is heard stays recent (see lineGate above).
-    const gate = lineGate({ now, send: (s) => {
-      onSay(s); mark(s); said.push(s);
+    const sayNow = (s) => {
+      onSay(s); mark(s); said.push(s); noteLine(s);
       const n = Buffer.byteLength(s);
       if (to && legs === 1 && !ahead && bytes + n > to.after && P.models.indexOf(to.model) > P.models.indexOf(onModel)) toLong();
       bytes += n;
       if (ahead) ahead.held.push(s);
       else { leg.push(s); v.say(s); }
-    } });
+    };
     const me = {
       id,
-      say(s) { if (done) return; gate.say(s); },
-      /** Something slow is starting: a short beat, unless it's already said something. */
+      say(s) { if (done) return; sayNow(s); },
+      /** Something slow is starting: a short beat, unless it's already said something. App beats are not model speech:
+       *  they play from the app's own recordings and do not start the cooldown. */
       beat() {
-        if (done || beat || said.length || heard) return false;
+        if (done || beat || said.length || heard || cooling()) return false;
         beat = true;
         const phrase = pickBeat(), shippedBeat = shipped()?.get(phrase), chunks = beats.get(phrase);
         if (!shippedBeat && !chunks) { me.say(phrase); return true; }
@@ -393,7 +365,7 @@ export function createSpeaker({ emit, onSay = () => {}, onProblem = () => {}, lo
         else for (const pcm of chunks) emit({ kind: 'speech', id, rate: P.play ?? P.rate, pcm });
         return true;
       },
-      end() { if (done || ended) return; ended = true; gate.flush(); if (!ahead) { legEnded = true; v.end(); } },
+      end() { if (done || ended) return; ended = true; if (!ahead) { legEnded = true; v.end(); } },
       abort() { if (done) return; finish(); v?.abort(); },
     };
     // A reply that played to its end also says how much it said (without the voice cues), so the overlay can learn
@@ -401,7 +373,7 @@ export function createSpeaker({ emit, onSay = () => {}, onProblem = () => {}, lo
     const finish = (whole = false) => {
       if (done) return;
       done = true;
-      gate.clear();
+      pendingEndAt = 0; // all audio has arrived (or the reply failed): the real audio length drives the cooldown
       ahead?.v.abort?.(); ahead = null;
       const chars = whole && heard ? said.join(' ').replace(/\[[^\]]*\]\s*/g, '').length : 0;
       emit({ kind: 'speech', id, end: true, ...(chars ? { chars } : {}) });
@@ -432,7 +404,7 @@ export function createSpeaker({ emit, onSay = () => {}, onProblem = () => {}, lo
       const cbs = {
         onAudio: (pcm) => {
           if (gone()) return;
-          gate.audio();
+          noteAudio(P.play ?? P.rate, pcm.byteLength);
           if (!legHeard) {
             legHeard = true;
             if (base && m !== model) { model = m; downAt = now(); } // a cheaper model stood in for the reply's own
@@ -542,6 +514,8 @@ export function createSpeaker({ emit, onSay = () => {}, onProblem = () => {}, lo
     check,
     start,
     prewarm,
+    // Milliseconds of audio still playing or being generated (0 when voice requests can be accepted).
+    cooldown: () => Math.max(0, Math.round(Math.max(audioEndAt, pendingEndAt) - now())),
     stop: stopAll,
   };
 }

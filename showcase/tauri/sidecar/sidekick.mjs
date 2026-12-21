@@ -60,6 +60,7 @@ import { createSecrets, retryLoad, runInput } from './secrets.mjs';
 import { showTrayIcon } from './wintray.mjs';
 import { createActivity } from './activity.mjs';
 import { canCircle, canSnap, cleanMics, talkChords, hasHands, hasHotkeys, hasVoice, hasWakeWord, linuxSession, micTrouble, needsVoiceModel, platformLine, samePair, seesPointer, writeChord, writeChords } from './platform.mjs';
+import { createVoiceGate } from './voicegate.mjs';
 import { openAuth, claudeLoginUrl, accountKeys, fallbackModel, keyCards, keyKinds, seesImages, signInCards } from './providers.mjs';
 import { OLLAMA, connectLocal, contextNote, downNote, forgetLocal, isSmallModel, newServer, noModelsNote, serverFor, serverList, setAddedModels, syncLocal as syncServers, toggleLocalThinking, withWindow } from './local.mjs';
 import { activityLogs, buildReport, redact, reportDir, reportName, reveal, run, scrubConfig, tail } from './diagnostics.mjs';
@@ -682,78 +683,20 @@ const userName = (() => {
 // ---------- tools ----------
 // The open request's voice, if replies are spoken: draw's beat lines are said on it, in order with the reply.
 let turnVoice = null;
-// Voice cooldown: only one spoken update plays at a time. When speech arrives while earlier audio is still playing, the
-// model request is rejected (not queued) and the model is told to wait and include its last message next time. Every
-// sentence and beat of one model turn belongs to that turn; a new turn (after tool results, or a steering re-submit)
-// is decided afresh. A final turn that could not be re-submitted is spoken once the cooldown ends, so nothing is lost.
-let voiceTurn = null; // 'ok' | 'blocked' | null for the current model turn
-let voiceRejected = ''; // text of the blocked turn
-let voiceLastBlocked = false; // the previous turn's speech was rejected (its repeat still needs to be spoken)
-let voiceRepeat = false; // the reply event being handled is a repeat of a blocked turn
-let voiceNotice = false; // the model has not yet been told its speech request was rejected
-let voiceKeepAlive = null; // keeps the stall timer from firing while waiting out a cooldown
-let pendingVoiceNotice = null; // a rejection notice held for a provider that cannot be steered mid-run
-const resetVoiceTurn = () => { voiceTurn = null; voiceRejected = ''; };
-const resetVoiceGate = () => { resetVoiceTurn(); voiceLastBlocked = false; voiceRepeat = false; voiceNotice = false; };
-const voiceSeconds = () => Math.max(1, Math.ceil(speech.cooldown() / 1000));
-const voiceMessage = (secs, rejected) => `Voice request rejected: the user did not see or hear your last message - it was never drawn on screen and never spoken. Wait ${secs} seconds before your next voice request, then resay whatever the user needs from it. The rejected message: "${rejected}"`;
-// Returns true when the line went to the voice; false when this turn's voice request was rejected.
-function voiceSend(line) {
-  if (!turnVoice) return false;
-  if (voiceTurn === null) voiceTurn = speech.cooldown() > 0 ? 'blocked' : 'ok';
-  if (voiceTurn !== 'ok') {
-    const first = !voiceRejected;
-    voiceRejected = voiceRejected ? `${voiceRejected} ${line}` : line;
-    voiceLastBlocked = true; voiceNotice = true;
-    if (first) logLine('voice_rejected', { waitMs: speech.cooldown() });
-    return false;
-  }
-  voiceRejected = ''; voiceLastBlocked = false; voiceNotice = false;
-  turnVoice.say(line);
-  return true;
-}
-function voiceTakeNotice() {
-  if (!voiceNotice) return null;
-  voiceNotice = false;
-  return voiceMessage(voiceSeconds(), voiceRejected);
-}
-// Resolves once the cooldown is really over (it can extend as more audio chunks arrive), or when the request stops.
-function waitVoice(signal) {
-  if (signal?.aborted) return Promise.resolve();
-  return new Promise((resolve) => {
-    let timer = null, tick = null;
-    const done = () => { clearTimeout(timer); clearInterval(tick); signal?.removeEventListener('abort', done); resolve(); };
-    const check = () => {
-      const left = speech.cooldown();
-      if (left <= 0) return done();
-      clearTimeout(timer);
-      timer = setTimeout(check, left + 30);
-      timer.unref?.();
-    };
-    tick = setInterval(() => voiceKeepAlive?.(), 30_000);
-    tick.unref?.();
-    signal?.addEventListener('abort', done, { once: true });
-    check();
-  });
-}
-// gg-agent steering (models on API providers): the rejection notice waits until the audio is done, then continues the
-// same run so the model can re-submit its last message with whatever is new.
-async function voiceSteering(context) {
-  if (!voiceNotice) return null;
-  const secs = voiceSeconds();
-  const signal = controller?.signal;
-  if (context?.atStop) {
-    await waitVoice(signal);
-    if (signal?.aborted || !voiceNotice) return null;
-  }
-  voiceNotice = false;
-  return [{ role: 'user', content: voiceMessage(secs, voiceRejected), provenance: { source: 'runtime', kind: 'notification', visibility: 'hidden' } }];
-}
+// The voice gate (voicegate.mjs): only one spoken update at a time. The audio being played sets a cooldown;
+// anything the model wants to say inside it is refused at once - never queued, never delayed, never cutting the
+// clip that is playing - and the model is told what was refused and for how long to wait, so it decides what to
+// say next. Every sentence and beat of one model turn belongs to that turn; a new model turn (after tool results,
+// or after a refusal notice was injected) is decided afresh.
+const gate = createVoiceGate({ voice: () => turnVoice, cooldown: () => speech.cooldown(), log: logLine, keepAlive: () => voiceKeepAlive?.(), signal: () => controller?.signal });
+let voiceKeepAlive = null; // keeps the stall timer from firing while a refusal notice waits out a cooldown
+let pendingVoiceNotice = null; // a refusal notice held for a provider that cannot be steered mid-run
+let voiceRepeat = false; // the reply event being handled is a repeat of a refused turn
 const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn } = createTools({
   focus: HANDS_OK ? { start: (m, t) => startFocus(m, t), stop: () => stopFocus() } : null,
   firedReminders: () => firedReminders,
   allowActions: () => config.allowActions, skipAllow: () => !!config.allowActions && !!config.skipAllow, ui, ask, openUrl, userName,
-  speak: (line) => voiceSend(line),
+  speak: (line) => gate.send(line),
   onHandoff: (task) => { activity.handoff(task); panel(); },
   commitmentsText: () => [commitmentsText(), doneTodayText() && `Done today:\n${doneTodayText()}`].filter(Boolean).join('\n'),
   onCommitments: (c) => { menu(); scheduleReminders(); showList({ flash: c?.id, seconds: 6 }); syncSoon(); },
@@ -791,8 +734,8 @@ for (const t of tools) {
   if (typeof run !== 'function') continue;
   t.execute = async (...args) => {
     const r = await run(...args);
-    if (agentRoute !== 'claude-code' || !voiceNotice) return r;
-    const note = voiceTakeNotice();
+    if (agentRoute !== 'claude-code' || !gate.pending) return r;
+    const note = gate.takeNotice();
     if (!note) return r;
     if (typeof r === 'string') return `${r}\n\n${note}`;
     if (Array.isArray(r) && r.every((p) => p?.type === 'text')) return [...r, { type: 'text', text: note }];
@@ -1173,7 +1116,7 @@ function makeAgent(cc) {
     },
     thinking: thinkingFor(routed?.slot ?? 'default', config.provider, config.model),
     signal: controller.signal,
-    getSteeringMessages: (context) => voiceSteering(context),
+    getSteeringMessages: (context) => gate.steer(context),
   };
   if (cc) {
     const sid = session?.id;
@@ -1217,11 +1160,11 @@ async function playTour() {
   if (!t || busy) return;
   tourPending = null;
   const voice = VOICE_ON() ? speech.start() : null;
-  turnVoice = voice; resetVoiceGate();
+  turnVoice = voice; gate.begin({ speaking: !!voice });
   // Like the rest of the app's drawings it can be cleared, and it also goes by itself a while after it's done.
   try { await ink.show(tourBeats(userName, lookName(), t.goal, { mac: MAC }), `tour-${++tours}`, { fade: 45 }); }
   catch (e) { console.error('tour', e); }
-  finally { if (turnVoice === voice) { turnVoice = null; resetVoiceGate(); } voice?.end(); }
+  finally { if (turnVoice === voice) { turnVoice = null; gate.end(); } voice?.end(); }
 }
 // The setup guide's showcase: a fixed drawing of what it can do, while the guide steps aside. The guide follows
 // along (each beat as it starts, done when drawn) and comes back once every card is gone: faded 2.5 s after the end,
@@ -1233,10 +1176,10 @@ async function playShowcase() {
   ink.clear(); // a replay starts clean, even while the last one is still fading
   const me = showcase = { id: `showcase-${++showcases}`, watch: null, drawn: false };
   const voice = VOICE_ON() ? speech.start() : null;
-  turnVoice = voice; resetVoiceGate();
+  turnVoice = voice; gate.begin({ speaking: !!voice });
   try { await ink.show(showcaseBeats(userName, lookName()), me.id, { fade: 2.5 }); }
   catch (e) { console.error('showcase', e); if (showcase === me) endShowcase('failed'); }
-  finally { if (turnVoice === voice) { turnVoice = null; resetVoiceGate(); } voice?.end(); }
+  finally { if (turnVoice === voice) { turnVoice = null; gate.end(); } voice?.end(); }
 }
 // Ended before it was all drawn (Esc, leaving the step): its voice stops with it.
 function endShowcase(phase) {
@@ -1845,13 +1788,17 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   // Voice: the socket opens now, while the model thinks; sentences are spoken as soon as each is ready. A turn the app
   // starts itself (a reminder, an agent's report, a focus nudge) is in Fish's long-reply model throughout if they chose so (#222).
   const byApp = !intro && (!!news || String(text).startsWith('(System'));
-  const voice = VOICE_ON() ? speech.start({ long: byApp && !!config.fishLongApp }) : (speech.stop(), null);
+  // The first clip wins: when earlier audio is still playing (or the service is still generating it) this request
+  // is given no voice at all, so the clip that is playing is never cut or replaced and nothing waits behind it.
+  // Every line of it is refused and the model is told what was lost and for how long to wait.
+  const speaking = VOICE_ON();
+  const cooling = speaking && speech.cooldown() > 0;
+  const voice = speaking ? (cooling ? null : speech.start({ long: byApp && !!config.fishLongApp })) : (speech.stop(), null);
   turnVoice = voice;
-  resetVoiceGate();
-  // A turn that begins inside a voice cooldown is rejected whole: nothing is drawn and nothing is spoken.
-  if (voice && speech.cooldown() > 0) voiceTurn = 'blocked';
+  gate.begin({ speaking, refused: cooling });
   if (voice && intro) guideVoices.add(voice.id);
-  const spoken = voice && new SpeechText((t) => { voiceSend(t); }, speech.localOpts?.());
+  // Its sentences are still cut for the voice when it was refused, so the refusal can quote what the turn said.
+  const spoken = speaking ? new SpeechText((t) => { gate.send(t); }, speech.localOpts?.()) : null;
   let stalled = false, watch = null, learnAfter = false, rated = false, learn = null;
   try {
     // Voice: a short first line before a tool ("On it, checking Paris.") is a beat: it's spoken, but not
@@ -1860,7 +1807,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     // released at a sentence end, since "On it, checking Paris." is a whole sentence; past 40 characters it's an answer.
     let beatText = voice ? '' : null, trimNext = false;
     const showText = (text) => {
-      if (voiceTurn === 'blocked') return; // a rejected turn is never drawn
+      if (gate.blocked) return; // a refused turn is never drawn
       if (trimNext) { text = text.replace(/^\s+/, ''); if (!text) return; trimNext = false; }
       ui({ kind: 'agent', e: { type: 'text', text } });
     };
@@ -1943,7 +1890,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
         if (hold != null) { hold += echo.flush(); if (e.stopReason !== 'tool_use') release(); }
         fresh = true;
         { const t = echo.flush(); if (launched) spoken?.push(t); else { reply.push(t); lastReply += t; } }
-        voiceRepeat = voiceLastBlocked;
+        voiceRepeat = gate.lastBlocked;
         reply.endTurn();
         voiceRepeat = false;
         spoken?.flush();
@@ -1989,7 +1936,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
       else if (e.type === 'server_tool_call' && (spoken?.flush(), releaseBeat(true), voice?.beat(), true)) { ui({ kind: 'agent', e: { type: 'tool', id: e.id, anim: anim('web_search', {}) } }); activity.start(e.id, 'web_search', {}); panel(); }
       else if (e.type === 'server_tool_result') { ui({ kind: 'agent', e: { type: 'tool_end', id: e.toolUseId ?? e.id, isError: false } }); activity.end(e.toolUseId ?? e.id, false); panel(); }
       // A new model turn (after tool results, or after a rejection notice was injected) gets a fresh voice decision.
-      else if (e.type === 'checkpoint' || e.type === 'steering_message') resetVoiceTurn();
+      else if (e.type === 'checkpoint' || e.type === 'steering_message') gate.newTurn();
       else if (e.type === 'error') throw e.error;
     }
     doneWriting();
@@ -2003,7 +1950,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     spoken?.flush();
     // A rejected turn stays gone: no delayed catch-up. Providers that cannot be steered mid-run get the
     // notice on their next request, so every rejection tells the model exactly what was lost.
-    if (voice && voiceNotice) pendingVoiceNotice = voiceMessage(voiceSeconds(), voiceRejected);
+    if (gate.pending) pendingVoiceNotice = gate.takeNotice();
     if (controller.signal.aborted) voice?.abort(); else voice?.end();
     trail.end();
     ink.endRequest();
@@ -2045,7 +1992,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     }
   } finally {
     watch?.stop();
-    busy = false; turnVoice = null; turnImage = null; voiceKeepAlive = null; resetVoiceGate();
+    busy = false; turnVoice = null; turnImage = null; voiceKeepAlive = null; gate.end();
     if (controller.signal.aborted) holdWake(false); // stopped: let go of the wake hold now, not when the reply would have ended
     stir(); saidCap = setTimeout(() => { saidPending = false; holdWake(false); stir(); }, 90_000);
     // A tool cut off by Stop never reports back: end its tag too, or the Sidekick kept showing it ("looking at

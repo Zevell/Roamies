@@ -348,7 +348,7 @@ const stripImages = (content) =>
   Array.isArray(content) ? content.map((p) => (p?.type === 'image' ? { type: 'text', text: SHOT } : p)) : content;
 export function forDisk(messages) {
   return messages
-    .filter((m) => m.role !== 'system')
+    .filter((m) => m.role !== 'system' && !(m.role === 'user' && m.provenance?.source === 'runtime' && m.provenance?.kind === 'notification'))
     .map((m) => {
       if (m.role === 'tool') return { ...m, content: m.content.map((r) => ({ ...r, content: stripImages(r.content) })) };
       if (m.role === 'user') return { ...m, content: stripImages(m.content) };
@@ -372,8 +372,8 @@ const READ_TOOLS = new Set(['read_window']);
 const OLD_READ = "[The full list of this window's controls was shown for an earlier request and has been trimmed since to save space; your answer then was based on all of it. The screen has likely changed: read it again if you need it now.]";
 const textOfResult = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => p?.text ?? '').join('') : '');
 
-// Runtime continuations still belong to the request whose output was cut short.
-export const isUserRequest = m => m.role === 'user' && m.provenance?.kind !== 'continuation';
+// Runtime continuations still belong to the request whose output was cut short; hidden runtime notices are not requests.
+export const isUserRequest = m => m.role === 'user' && m.provenance?.kind !== 'continuation' && m.provenance?.visibility !== 'hidden';
 /** Where the newest exchange starts: its last user request (or last user message), -1 if none. */
 export function exchangeStart(messages) {
   const ms = Array.isArray(messages) ? messages : [];

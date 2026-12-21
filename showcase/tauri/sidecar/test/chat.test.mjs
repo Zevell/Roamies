@@ -32,7 +32,7 @@ function create(provider, lite = false, budget = 120000) {
     config: { model: 'fixture', provider, lite }, session: { id: 'fixture', messages: previous },
     system: () => 'Test', getModel: () => ({}), routed: null, thinkingFor: () => undefined,
     requestBudget: () => budget, withLive: live.withLive, lastFactIds: [], touchFacts() {},
-    credsFor: async () => ({ accessToken: 'fixture' }),
+    credsFor: async () => ({ accessToken: 'fixture' }), gate: { steer: async () => null },
   });
   return { agent, live };
 }
