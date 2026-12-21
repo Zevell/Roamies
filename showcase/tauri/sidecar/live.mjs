@@ -1,6 +1,6 @@
 // Live conversation: one wake word ("Hey Jarvis") or "let's talk" starts a back-and-forth that needs no keys. After
 // every reply the mic opens again by itself; it ends when they say goodbye, press Esc, or stop talking for a while.
-// While it's on, replies are spoken like a conversation rather than read like a transcript (no captions on screen).
+// Replies are spoken like a conversation and shown as text on screen, so they can be read as well as heard.
 
 // How long the mic waits for them to start talking again after each reply (the voice helper allows 3 to 15 s).
 export const LIVE_WAIT = 12;
@@ -21,5 +21,5 @@ export const saysGoodbye = (text) => END.test(clean(text));
 /** The live-state line while a live conversation is on (empty otherwise). */
 export function liveLine(live) {
   if (!live?.on) return '';
-  return `- Live conversation: on. You're talking out loud with them, back and forth, and your words aren't shown on screen, only heard. Talk like a person, not a report: usually one or two short spoken sentences, react to what they just said, and ask back when it fits; give longer detail only when they ask for it. Cards and drawings still help when something is easier to see. No lists or markdown in what you say.${live.ending ? ' They just said goodbye: say a short, warm goodbye and nothing else.' : ''}\n`;
+  return `- Live conversation: on. You're talking out loud with them, back and forth, and your words are shown on screen as well as said. Talk like a person, not a report: usually one or two short spoken sentences, react to what they just said, and ask back when it fits; give longer detail only when they ask for it. Cards and drawings still help when something is easier to see. No lists or markdown in what you say.${live.ending ? ' They just said goodbye: say a short, warm goodbye and nothing else.' : ''}\n`;
 }

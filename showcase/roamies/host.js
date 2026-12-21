@@ -377,7 +377,8 @@
           if (!text) break;
           // say() morphs an open thought cloud into the speech bubble, so drop the thought handle.
           thought = null;
-          speech = a.say('', { stream: true, mood: nextMood, ghost: !!Roamie.liveSpoken });
+          // Spoken replies show as text too: a live conversation is a conversation on screen, not a silent one.
+          speech = a.say('', { stream: true, mood: nextMood });
           nextMood = null;
         }
         speech.append(text);
@@ -649,8 +650,8 @@
     else if (m.kind === 'agent') onAgent(m.e);
     else if (m.kind === 'voice') onVoice(m);
     else if (m.kind === 'list') Roamie.ink?.reminders(m);
-    // A live conversation started or ended (sidecar live.mjs): replies are heard, not captioned (agent.js), meanwhile.
-    // liveSpoken: replies are said out loud, so their bubbles can go (with replies as text only, they stay).
+    // A live conversation started or ended (sidecar live.mjs): what they say isn't written out (a conversation, not
+    // dictation), but replies are shown as text while they are also said. liveSpoken says the conversation is spoken.
     else if (m.kind === 'live') { Roamie.live = !!m.on; Roamie.liveSpoken = !!m.on && !!m.spoken; Roamie.sfx?.play(m.on ? 'listen' : 'tick'); }
     else if (m.kind === 'front_window') Roamie.sidebar?.front(m);
   };

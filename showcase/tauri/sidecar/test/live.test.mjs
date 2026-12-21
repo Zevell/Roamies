@@ -48,7 +48,9 @@ assert.ok(LIVE_WAIT >= 3 && LIVE_WAIT <= 15, 'within what the voice helper allow
   assert.match(panel, /toggle\('Live conversation', needs\(v\.wake \? 'Say the wake word/, 'the wake word is offered wherever there is one, not only on a Mac');
   assert.match(rust, /"type": "voice_state", "state": msg\.get\("state"\), "mode": msg\.get\("mode"\)/, 'the bridge passes the listen mode on');
   assert.match(host, /m\.kind === 'live'/, 'the overlay hears about it');
-  assert.match(host, /ghost: !!Roamie\.liveSpoken/, 'spoken replies are ghosted');
+  // Spoken replies are shown as text during a live conversation, not ghosted away (heard only).
+  assert.doesNotMatch(host, /ghost: !!Roamie\.liveSpoken/, 'spoken replies are shown, not ghosted');
+  assert.match(host, /speech = a\.say\('', \{ stream: true, mood: nextMood \}\)/, 'the live reply opens an ordinary bubble');
   assert.match(agent, /const drawBubble = \(ctx, bb\) => \{\s*if \(bb\.ghost\) return;/, 'a ghost bubble is not drawn');
   assert.match(agent, /b\.ghost = b\.kind === 'speech' && !!opts\.ghost/, 'only speech, never a prompt or an error');
 }
