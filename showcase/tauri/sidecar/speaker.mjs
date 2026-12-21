@@ -89,16 +89,16 @@ export function voiceProblemText(what, name) {
 // The spoken-line queue (the voice cooldown): when lines come faster than the voice can speak them — a draw's
 // beats, app lines back to back — the service falls behind and every line is heard late, talking about events
 // that have already moved on. At most LINE_CAP lines are in flight (sent to the service, its audio not yet seen)
-// per reply; a line arriving then waits in a queue of its own, and that queue holds at most LINE_CAP: the oldest
-// queued line is dropped, so what is heard is the newest. A queued line that has waited over LINE_STALE_MS is
-// dropped instead of spoken, so nothing is ever tens of seconds stale. Lines at a normal pace never wait: with
-// room in flight they go straight out, in order, exactly as before. When the reply's words are all said, flush()
-// lets the queued ones through rather than dropping them: the reply is heard to its last sentence.
+// per reply; lines arriving then wait in a queue of their own, and every queued line is kept so a reply is never
+// heard with a gap in the middle. A queued line that has waited over LINE_STALE_MS is dropped instead of spoken, so
+// nothing is ever tens of seconds stale. Lines at a normal pace never wait: with room in flight they go straight
+// out, in order, exactly as before. When the reply's words are all said, flush() lets the queued ones through:
+// the reply is heard to its last sentence.
 export const LINE_CAP = 2;
 export const LINE_STALE_MS = 40_000;
 
 /** One reply's spoken-line queue. gate.say(text): hand the line to send() when there is room (true when it went
- * straight out), else queue it, dropping the oldest queued line past the cap. gate.audio(): audio of the newest
+ * straight out), else queue it (no line is dropped on a burst). gate.audio(): audio of the newest
  * in-flight line arrived — the ones before it are done and a slot frees, so queued lines go out. gate.clear():
  * the reply ended or was stopped; everything queued goes unspoken. held/flying/dropped: for tests and logs. */
 export function lineGate({ cap = LINE_CAP, staleMs = LINE_STALE_MS, now = () => Date.now(), send }) {
@@ -109,7 +109,6 @@ export function lineGate({ cap = LINE_CAP, staleMs = LINE_STALE_MS, now = () => 
     say(text) {
       if (flying >= cap) {
         held.push({ text, at: now() });
-        while (held.length > cap) { held.shift(); dropped++; } // the oldest queued line gives way to the newest
         return false;
       }
       forward(text);

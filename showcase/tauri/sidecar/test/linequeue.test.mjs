@@ -1,6 +1,7 @@
-// The spoken-line queue (the voice cooldown): bursts of lines never pile up — the newest is the one heard,
-// nothing waits too long, and lines at a normal pace go straight out exactly as before. Lines still queued when the
-// reply's words are all said are flushed and spoken rather than dropped: the reply is heard to its last sentence.
+// The spoken-line queue (the voice cooldown): at most LINE_CAP lines are in flight, every other line waits in order
+// and none is dropped on a burst, nothing waits too long, and lines at a normal pace go straight out exactly as
+// before. Lines still queued when the reply's words are all said are flushed and spoken: the reply is heard to its
+// last sentence.
 import assert from 'node:assert/strict';
 import { createSpeaker, lineGate, LINE_CAP, LINE_STALE_MS } from '../speaker.mjs';
 
@@ -22,7 +23,7 @@ const setup = (more = {}) => {
   return { sp, out };
 };
 
-{ // The gate on its own: at most LINE_CAP lines go out before audio; the rest wait, oldest dropped first.
+{ // The gate on its own: at most LINE_CAP lines go out before audio; the rest wait in order, none dropped.
   const sent = [];
   let t = 0;
   const g = lineGate({ now: () => t, send: (s) => sent.push(s) });
@@ -32,14 +33,16 @@ const setup = (more = {}) => {
   assert.equal(g.say('d'), false, 'the fourth waits');
   assert.equal(g.say('e'), false, 'the fifth waits');
   assert.deepEqual(sent, ['a', 'b'], 'nothing else has been sent');
-  assert.equal(g.held, LINE_CAP, 'the queue holds at most the cap');
-  assert.equal(g.dropped, 1, 'the oldest queued line (c) was dropped for the newest');
+  assert.equal(g.held, 3, 'the queue grows: no line is dropped on a burst');
+  assert.equal(g.dropped, 0, 'nothing is dropped on overflow');
   g.audio(); // audio for the newest in-flight line: earlier ones are done, one slot frees
-  assert.deepEqual(sent, ['a', 'b', 'd'], 'the queued line goes out when a slot frees');
+  assert.deepEqual(sent, ['a', 'b', 'c'], 'the queued line goes out when a slot frees');
   g.audio();
-  assert.deepEqual(sent, ['a', 'b', 'd', 'e'], 'the next queued line goes out with the next slot');
+  assert.deepEqual(sent, ['a', 'b', 'c', 'd'], 'the next queued line goes out with the next slot');
+  g.audio();
+  assert.deepEqual(sent, ['a', 'b', 'c', 'd', 'e'], 'the last queued line goes out with the next slot');
   g.audio(); g.audio();
-  assert.deepEqual(sent, ['a', 'b', 'd', 'e'], 'no more queued lines: nothing more goes out');
+  assert.deepEqual(sent, ['a', 'b', 'c', 'd', 'e'], 'no more queued lines: nothing more goes out');
   g.clear();
   assert.equal(g.held, 0); assert.equal(g.flying, 0);
 }
@@ -70,8 +73,8 @@ const setup = (more = {}) => {
   assert.equal(g.dropped, 0, 'nothing is dropped');
 }
 
-{ // A reply in the speaker: a burst caps the queue mid-stream, but when the reply's words are all said the queued
-  // last sentences are flushed and spoken instead of dropped.
+{ // A reply in the speaker: a burst caps what is in flight mid-stream, but every sentence is kept, and when the
+  // reply's words are all said the queued sentences are flushed and spoken, none lost.
   const { sp } = setup();
   sp.setKey('k'); await tick();
   const r = sp.start();
@@ -79,9 +82,24 @@ const setup = (more = {}) => {
   assert.deepEqual(made.at(-1).said, ['First.', 'Second.'], 'only the cap went to the service mid-burst');
   r.end();
   const v = made.at(-1);
-  assert.deepEqual(v.said, ['First.', 'Second.', 'Fourth.', 'Fifth.'], 'the reply ending flushes its queued last sentences');
+  assert.deepEqual(v.said, ['First.', 'Second.', 'Third.', 'Fourth.', 'Fifth.'], 'the reply keeps every sentence, including the middle ones');
   v.onAudio(new Uint8Array([0, 0]));
-  assert.deepEqual(v.said, ['First.', 'Second.', 'Fourth.', 'Fifth.'], 'nothing more goes out: the queue is empty');
+  assert.deepEqual(v.said, ['First.', 'Second.', 'Third.', 'Fourth.', 'Fifth.'], 'nothing more goes out: the queue is empty');
+  v.onEnd();
+}
+
+{ // A long reply streamed in a burst: every sentence is spoken in order, none lost mid-reply.
+  const { sp } = setup();
+  sp.setKey('k'); await tick();
+  const r = sp.start();
+  const lines = ['One.', 'Two.', 'Three.', 'Four.', 'Five.', 'Six.', 'Seven.'];
+  for (const line of lines) r.say(line);
+  const v = made.at(-1);
+  assert.deepEqual(v.said, ['One.', 'Two.'], 'only the cap goes to the service at once');
+  for (let i = 0; i < 5; i++) v.onAudio(new Uint8Array([0, 0]));
+  assert.deepEqual(v.said, lines, 'each audio chunk frees a slot; every queued sentence goes out in order');
+  r.end();
+  assert.deepEqual(v.said, lines, 'nothing is lost at end()');
   v.onEnd();
 }
 
