@@ -1,5 +1,6 @@
 // The spoken-line queue (the voice cooldown): bursts of lines never pile up — the newest is the one heard,
-// nothing waits too long, and lines at a normal pace go straight out exactly as before.
+// nothing waits too long, and lines at a normal pace go straight out exactly as before. Lines still queued when the
+// reply's words are all said are flushed and spoken rather than dropped: the reply is heard to its last sentence.
 import assert from 'node:assert/strict';
 import { createSpeaker, lineGate, LINE_CAP, LINE_STALE_MS } from '../speaker.mjs';
 
@@ -69,31 +70,32 @@ const setup = (more = {}) => {
   assert.equal(g.dropped, 0, 'nothing is dropped');
 }
 
-{ // A reply in the speaker: a burst of lines caps the queue, dropping the oldest, and the newest is spoken.
+{ // A reply in the speaker: a burst caps the queue mid-stream, but when the reply's words are all said the queued
+  // last sentences are flushed and spoken instead of dropped.
   const { sp } = setup();
   sp.setKey('k'); await tick();
   const r = sp.start();
   for (const line of ['First.', 'Second.', 'Third.', 'Fourth.', 'Fifth.']) r.say(line);
+  assert.deepEqual(made.at(-1).said, ['First.', 'Second.'], 'only the cap went to the service mid-burst');
   r.end();
   const v = made.at(-1);
-  assert.deepEqual(v.said, ['First.', 'Second.'], 'only the cap went to the service in the burst');
+  assert.deepEqual(v.said, ['First.', 'Second.', 'Fourth.', 'Fifth.'], 'the reply ending flushes its queued last sentences');
   v.onAudio(new Uint8Array([0, 0]));
-  assert.deepEqual(v.said, ['First.', 'Second.', 'Fourth.'], 'a slot frees: the newest queued line is the one spoken');
-  v.onAudio(new Uint8Array([0, 0]));
-  assert.deepEqual(v.said, ['First.', 'Second.', 'Fourth.', 'Fifth.']);
+  assert.deepEqual(v.said, ['First.', 'Second.', 'Fourth.', 'Fifth.'], 'nothing more goes out: the queue is empty');
   v.onEnd();
 }
 
-{ // A reply that ends with lines still queued: they go unspoken (the reply is over), and it ends cleanly.
+{ // A reply that ends with lines still queued: they are flushed and spoken (the reply is heard to its end), and it
+  // ends cleanly.
   const { sp, out } = setup();
   sp.setKey('k'); await tick();
   const r = sp.start();
   r.say('A.'); r.say('B.'); r.say('C.');
   r.end();
   const v = made.at(-1);
-  assert.deepEqual(v.said, ['A.', 'B.']);
-  v.onEnd(); // the reply finishes with C still queued: it is dropped, and the reply ends cleanly
-  assert.deepEqual(out.at(-1), { kind: 'speech', id: r.id, end: true }); // no audio was heard: no chars, clean end
+  assert.deepEqual(v.said, ['A.', 'B.', 'C.'], 'the queued last sentence is flushed, not dropped');
+  v.onEnd(); // the reply ends cleanly
+  assert.deepEqual(out.at(-1), { kind: 'speech', id: r.id, end: true }); // clean end
 }
 
 { // A stopped reply (barge-in) takes its queued lines with it: the next reply starts clean.

@@ -92,7 +92,8 @@ export function voiceProblemText(what, name) {
 // per reply; a line arriving then waits in a queue of its own, and that queue holds at most LINE_CAP: the oldest
 // queued line is dropped, so what is heard is the newest. A queued line that has waited over LINE_STALE_MS is
 // dropped instead of spoken, so nothing is ever tens of seconds stale. Lines at a normal pace never wait: with
-// room in flight they go straight out, in order, exactly as before.
+// room in flight they go straight out, in order, exactly as before. When the reply's words are all said, flush()
+// lets the queued ones through rather than dropping them: the reply is heard to its last sentence.
 export const LINE_CAP = 2;
 export const LINE_STALE_MS = 40_000;
 
@@ -122,6 +123,10 @@ export function lineGate({ cap = LINE_CAP, staleMs = LINE_STALE_MS, now = () => 
         forward(line.text);
       }
     },
+    // The reply's words have all been said: whatever is still queued is the reply's own last sentences, so it goes
+    // out now instead of being dropped — the service speaks the queue in order and then ends. Bursts while the reply
+    // is still streaming are capped exactly as before (see above).
+    flush() { while (held.length) forward(held.shift().text); },
     clear() { held.length = 0; flying = 0; },
     get held() { return held.length; },
     get flying() { return flying; },
@@ -282,7 +287,7 @@ export function createSpeaker({ emit, onSay = () => {}, onProblem = () => {}, lo
       id,
       say(s) { if (done) return; gate.say(s); },
       beat() { return false; },
-      end() { if (!done) v.end(); },
+      end() { if (!done) { gate.flush(); v.end(); } }, // the queued last sentences are spoken, then the reply ends
       abort() { if (done) return; finish(); v?.abort(); },
     };
     v = new LocalVoiceImpl({
@@ -389,7 +394,7 @@ export function createSpeaker({ emit, onSay = () => {}, onProblem = () => {}, lo
         else for (const pcm of chunks) emit({ kind: 'speech', id, rate: P.play ?? P.rate, pcm });
         return true;
       },
-      end() { if (done || ended) return; ended = true; if (!ahead) { legEnded = true; v.end(); } },
+      end() { if (done || ended) return; ended = true; gate.flush(); if (!ahead) { legEnded = true; v.end(); } },
       abort() { if (done) return; finish(); v?.abort(); },
     };
     // A reply that played to its end also says how much it said (without the voice cues), so the overlay can learn

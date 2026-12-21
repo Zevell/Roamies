@@ -1841,7 +1841,9 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
       if (e.type === 'tool_call_end' && lookups.delete(e.toolCallId)) continue;
       if (e.type === 'text_delta') {
         const t = echo.push(e.text);
-        if (launched) continue;
+        // An agent's launch is the reply on screen, but its closing words are still said: a spoken reply that
+        // launched an agent used to be silent, so the launch had to be read rather than heard.
+        if (launched) { spoken?.push(t); continue; }
         if (hold != null) { hold += t; continue; }
         reply.push(t); if (fresh) { lastReply = ''; fresh = false; } lastReply += t;
       }
@@ -1849,7 +1851,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
         doneWriting();
         if (hold != null) { hold += echo.flush(); if (e.stopReason !== 'tool_use') release(); }
         fresh = true;
-        { const t = echo.flush(); if (!launched) { reply.push(t); lastReply += t; } }
+        { const t = echo.flush(); if (launched) spoken?.push(t); else { reply.push(t); lastReply += t; } }
         reply.endTurn();
         spoken?.flush();
         releaseBeat(false);
@@ -1897,7 +1899,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     }
     doneWriting();
     if (hold != null) { hold += echo.flush(); release(); }
-    { const t = echo.flush(); if (!launched) { reply.push(t); lastReply += t; } }
+    { const t = echo.flush(); if (launched) spoken?.push(t); else { reply.push(t); lastReply += t; } }
     reply.finish();
     const held = cues?.flush(); if (held) showText(held);
     releaseBeat(false);
